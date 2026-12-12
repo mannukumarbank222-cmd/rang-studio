@@ -42,6 +42,7 @@ public class SettingsActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        Ui.init(this);
         prefs = getSharedPreferences("mitra", MODE_PRIVATE);
 
         LinearLayout root = new LinearLayout(this);
@@ -96,7 +97,7 @@ public class SettingsActivity extends Activity {
         TextView name = text("मित्र (Mitra)", 22, Ui.TEXT, true);
         name.setGravity(Gravity.CENTER);
         about.addView(name);
-        String ver = "4.1";
+        String ver = "5.0";
         try {
             PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
             ver = pi.versionName + " (" + pi.versionCode + ")";
@@ -112,6 +113,22 @@ public class SettingsActivity extends Activity {
         desc.setGravity(Gravity.CENTER);
         desc.setPadding(0, dp(6), 0, 0);
         about.addView(desc);
+
+        // v5.0: new powers
+        LinearLayout pw = card();
+        pw.addView(text("🤖 मित्र को और ताक़त दें", 16, Ui.TEXT, true));
+        pw.addView(text("मित्र एजेंट (दूसरे ऐप्स में खुद टैप/टाइप करके काम), मैसेज पढ़कर सुनाना, होम बटन दबाकर रखने पर मित्र (डिफ़ॉल्ट असिस्टेंट), DND — सब वैकल्पिक, "
+                + "हर एक के लिए साफ़ जानकारी के बाद ही चालू होता है।", 13.5f, Ui.MUTED, false));
+        TextView pwb = button("खोलें", true);
+        pwb.setOnClickListener(x -> startActivity(new Intent(this, AgentSetupActivity.class)));
+        LinearLayout.LayoutParams pwl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        pwl.topMargin = dp(10);
+        pw.addView(pwb, pwl);
+        TextView vid = button("🎬 वीडियो बनाओ", false);
+        vid.setOnClickListener(x -> startActivity(new Intent(this, VideoMakerActivity.class)));
+        LinearLayout.LayoutParams vl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        vl.topMargin = dp(8);
+        pw.addView(vid, vl);
 
         // Language
         LinearLayout lc = card();
@@ -159,6 +176,41 @@ public class SettingsActivity extends Activity {
             catch (Exception e) { Toast.makeText(this, "यह सेटिंग नहीं खुल पाई", Toast.LENGTH_SHORT).show(); }
         });
         voice.addView(ttsHelp);
+        TextView hiVoice = link("⬇️ हिंदी आवाज़ डाउनलोड करें (जवाब सुनाई न दें तो)");
+        hiVoice.setOnClickListener(x -> {
+            Intent in = new Intent(android.speech.tts.TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA);
+            if (Voice.hasGoogle(this)) in.setPackage(Voice.GOOGLE_TTS);
+            try { startActivity(in); } catch (Exception e) {
+                try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=" + Voice.GOOGLE_TTS))); }
+                catch (Exception e2) { Toast.makeText(this, "यह सेटिंग नहीं खुल पाई", Toast.LENGTH_SHORT).show(); }
+            }
+        });
+        voice.addView(hiVoice);
+        voice.addView(text("सुनना (माइक)", 15, Ui.TEXT, true));
+        voice.addView(sw("फ़ोन पर ही आवाज़ पहचानें (तेज़, कम बीप; Android 12+)", "prefer_on_device", true));
+        voice.addView(sw("सुनना शुरू होने पर हल्की ‘टिंग’ ध्वनि", "listen_chime", false));
+        voice.addView(text("थीम", 15, Ui.TEXT, true));
+        final String[][] themes = {{"auto", "अपने-आप (फ़ोन जैसी)"}, {"light", "हल्की"}, {"dark", "गहरी (डार्क)"}};
+        android.widget.RadioGroup tg = new android.widget.RadioGroup(this);
+        String curTheme = prefs.getString("theme", "auto");
+        for (int ti = 0; ti < themes.length; ti++) {
+            android.widget.RadioButton rb = new android.widget.RadioButton(this);
+            rb.setId(5000 + ti);
+            rb.setText(themes[ti][1]);
+            rb.setTextColor(Ui.TEXT);
+            rb.setMinHeight(dp(44));
+            if (themes[ti][0].equals(curTheme)) rb.setChecked(true);
+            tg.addView(rb);
+        }
+        tg.setOnCheckedChangeListener((group, id) -> {
+            int ti = id - 5000;
+            if (ti >= 0 && ti < themes.length) {
+                prefs.edit().putString("theme", themes[ti][0]).apply();
+                Toast.makeText(this, "थीम बदल गई — ऐप दोबारा खोलने पर पूरी तरह लागू होगी", Toast.LENGTH_SHORT).show();
+                recreate();
+            }
+        });
+        voice.addView(tg);
 
         // AI engine
         LinearLayout ai = card();
@@ -171,7 +223,9 @@ public class SettingsActivity extends Activity {
         key.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         key.setText(prefs.getString("gemini_key", ""));
         key.setTextSize(15);
-        key.setBackground(Ui.stroke(Color.WHITE, Color.parseColor("#E8D9CC"), dp(1), dp(10)));
+        key.setTextColor(Ui.TEXT);
+        key.setHintTextColor(Ui.MUTED);
+        key.setBackground(Ui.stroke(Ui.SURFACE, Ui.CHIP_STROKE, dp(1), dp(10)));
         key.setPadding(dp(12), dp(10), dp(12), dp(10));
         key.setMinHeight(dp(48));
         key.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
@@ -292,7 +346,9 @@ public class SettingsActivity extends Activity {
         priv.addView(text("निजता / Privacy", 16, Ui.TEXT, true));
         priv.addView(text("माइक की आवाज़ सिर्फ़ बोले गए शब्दों को टेक्स्ट में बदलने के लिए इस्तेमाल होती है। ‘हमेशा सुनें’ में ‘मित्र’ शब्द फ़ोन पर ही पहचाना जाता है — आवाज़ न रिकॉर्ड होती है, न अपलोड। "
                 + "आपके सवाल का सिर्फ़ टेक्स्ट जवाब पाने के लिए AI सेवा (और ज़रूरत पड़ने पर Wikipedia/DuckDuckGo) को भेजा जाता है। "
-                + "हम अपने किसी सर्वर पर आपकी बातचीत नहीं रखते। नाम से कॉल/मैसेज के लिए कॉन्टैक्ट्स सिर्फ़ फ़ोन पर पढ़े जाते हैं — न अपलोड होते हैं, न AI को भेजे जाते हैं।", 13.5f, Ui.MUTED, false));
+                + "हम अपने किसी सर्वर पर आपकी बातचीत नहीं रखते। नाम से कॉल/मैसेज के लिए कॉन्टैक्ट्स सिर्फ़ फ़ोन पर पढ़े जाते हैं — न अपलोड होते हैं, न AI को भेजे जाते हैं। "
+                + "मित्र एजेंट (वैकल्पिक) चालू हो तो आपके कहे काम के दौरान स्क्रीन के बटनों की सूची अगला कदम तय करने के लिए AI को भेजी जाती है; नोटिफ़िकेशन (वैकल्पिक) सिर्फ़ फ़ोन पर पढ़े जाते हैं। "
+                + "वीडियो बनाने पर विषय/स्क्रिप्ट AI को और चित्र-विवरण चित्र सेवाओं (Pollinations, Openverse, Wikimedia) को भेजे जाते हैं।", 13.5f, Ui.MUTED, false));
         TextView pp = link("प्राइवेसी पॉलिसी पढ़ें / Privacy Policy");
         pp.setOnClickListener(x -> open(PRIVACY_URL));
         priv.addView(pp);
@@ -311,6 +367,17 @@ public class SettingsActivity extends Activity {
         body.addView(foot, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
     }
 
+    private Switch sw(String label, final String pref, boolean def) {
+        Switch w = new Switch(this);
+        w.setText(label);
+        w.setTextSize(14.5f);
+        w.setTextColor(Ui.TEXT);
+        w.setMinHeight(dp(48));
+        w.setChecked(prefs.getBoolean(pref, def));
+        w.setOnCheckedChangeListener((CompoundButton bt, boolean on) -> prefs.edit().putBoolean(pref, on).apply());
+        return w;
+    }
+
     private void open(String url) {
         try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); }
         catch (Exception e) { Toast.makeText(this, "ब्राउज़र नहीं मिला", Toast.LENGTH_SHORT).show(); }
@@ -319,7 +386,7 @@ public class SettingsActivity extends Activity {
     private LinearLayout card() {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
-        c.setBackground(Ui.round(Color.WHITE, dp(16)));
+        c.setBackground(Ui.round(Ui.SURFACE, dp(16)));
         c.setElevation(dp(1.5f));
         c.setPadding(dp(16), dp(14), dp(16), dp(14));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -352,7 +419,7 @@ public class SettingsActivity extends Activity {
     private TextView button(String s, boolean primary) {
         TextView t = text(s, 15, primary ? Color.WHITE : Ui.SAFFRON_DARK, true);
         t.setGravity(Gravity.CENTER);
-        t.setBackground(Ui.ripple(primary ? Ui.round(Ui.SAFFRON, dp(24)) : Ui.stroke(Color.WHITE, Ui.SAFFRON, dp(1), dp(24)),
+        t.setBackground(Ui.ripple(primary ? Ui.round(Ui.SAFFRON, dp(24)) : Ui.stroke(Ui.SURFACE, Ui.SAFFRON, dp(1), dp(24)),
                 primary ? 0x55FFFFFF : 0x33F26A1B));
         t.setPadding(dp(18), dp(8), dp(18), dp(8));
         t.setMinHeight(dp(48));

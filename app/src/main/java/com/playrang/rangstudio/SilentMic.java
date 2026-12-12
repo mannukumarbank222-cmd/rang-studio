@@ -3,6 +3,7 @@ package com.playrang.rangstudio;
 import android.content.Context;
 import android.content.Intent;
 import android.media.AudioManager;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.speech.RecognizerIntent;
@@ -24,16 +25,33 @@ final class SilentMic {
     static volatile boolean offlineRefused;
 
     private final AudioManager am;
-    private final Handler h = new Handler(Looper.getMainLooper());
-    private final List<Integer> muted = new ArrayList<>();
-    private final Runnable unmuteRun = this::unmuteNow;
+    // v5.0: shared by every screen, so a stream muted by one screen is always unmuted by the next one (no "stuck mute" = no
+    // silent replies), and the Voice (TTS) helper can unmute before it speaks.
+    private static final Handler h = new Handler(Looper.getMainLooper());
+    private static final List<Integer> muted = new ArrayList<>();
+    private static AudioManager sAm;
+    private static final Runnable unmuteRun = SilentMic::unmuteAll;
 
     SilentMic(Context c) {
         am = (AudioManager) c.getApplicationContext().getSystemService(Context.AUDIO_SERVICE);
+        if (sAm == null) sAm = am;
+    }
+
+    /** Unmutes whatever any SilentMic muted (called before every spoken reply). */
+    static void unmuteAll() {
+        synchronized (muted) {
+            h.removeCallbacks(unmuteRun);
+            if (sAm != null) for (int s : muted) {
+                try { sAm.adjustStreamVolume(s, AudioManager.ADJUST_UNMUTE, 0); } catch (Exception ignored) { }
+            }
+            muted.clear();
+        }
     }
 
     /** Call right before SpeechRecognizer.startListening(). @param ttsPlaying true if our TTS (music stream) is talking */
-    synchronized void mute(boolean ttsPlaying) {
+    void mute(boolean ttsPlaying) { synchronized (muted) { muteLocked(ttsPlaying); } }
+
+    private void muteLocked(boolean ttsPlaying) {
         h.removeCallbacks(unmuteRun);
         if (am == null) return;
         boolean ringerNormal = true;
@@ -43,6 +61,9 @@ final class SilentMic {
         boolean musicBusy = ttsPlaying;
         try { musicBusy = musicBusy || am.isMusicActive(); } catch (Exception ignored) { }
         if (!musicBusy) muteOne(AudioManager.STREAM_MUSIC);
+        // Android 8+: on some phones the recognizer earcon may use the accessibility stream;
+        // only adjustable while Mitra's accessibility service is on — harmless no-op otherwise.
+        if (Build.VERSION.SDK_INT >= 26 && AgentService.running()) muteOne(AudioManager.STREAM_ACCESSIBILITY);
         h.postDelayed(unmuteRun, 20000); // safety: never leave the phone muted
     }
 
@@ -57,18 +78,13 @@ final class SilentMic {
 
     /** Unmute a little later so the recognizer's start/stop beep is swallowed too. */
     void unmuteSoon() {
-        h.removeCallbacks(unmuteRun);
-        h.postDelayed(unmuteRun, 450);
+        synchronized (muted) {
+            h.removeCallbacks(unmuteRun);
+            h.postDelayed(unmuteRun, 450);
+        }
     }
 
-    synchronized void unmuteNow() {
-        h.removeCallbacks(unmuteRun);
-        if (am == null) { muted.clear(); return; }
-        for (int s : muted) {
-            try { am.adjustStreamVolume(s, AudioManager.ADJUST_UNMUTE, 0); } catch (Exception ignored) { }
-        }
-        muted.clear();
-    }
+    void unmuteNow() { unmuteAll(); }
 
     /** In-app recognizer intent (never shown as a popup): prefers on-device recognition and waits longer in silence. */
     static Intent intent(String lang, int maxResults) {

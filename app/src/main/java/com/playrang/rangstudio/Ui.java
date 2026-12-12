@@ -17,12 +17,54 @@ import android.widget.TextView;
 final class Ui {
     static final int SAFFRON = Color.parseColor("#F26A1B");
     static final int SAFFRON_LIGHT = Color.parseColor("#FF9933");
-    static final int SAFFRON_DARK = Color.parseColor("#E2551A");
-    static final int BG = Color.parseColor("#FFF7F0");
-    static final int TEXT = Color.parseColor("#2B2118");
-    static final int MUTED = Color.parseColor("#8A7A6E");
-    static final int BOT_BUBBLE = Color.WHITE;
-    static final int CHIP_BG = Color.parseColor("#FFE9D6");
+    static int SAFFRON_DARK = Color.parseColor("#E2551A");
+    // v5.0: clean assistant-style palette with a dark theme (Settings › थीम: अपने-आप / हल्की / गहरी)
+    static int BG = Color.parseColor("#F7F8FA");
+    static int SURFACE = Color.WHITE;
+    static int TEXT = Color.parseColor("#1F1F1F");
+    static int MUTED = Color.parseColor("#5F6368");
+    static int BOT_BUBBLE = Color.parseColor("#EEF1F5");
+    static int CHIP_BG = Color.WHITE;
+    static int CHIP_STROKE = Color.parseColor("#DADCE0");
+    static int INPUT_BG = Color.parseColor("#EEF1F5");
+    static boolean dark;
+
+    /** Picks the light or dark palette (call first thing in every Activity.onCreate). */
+    static void init(Context c) {
+        String pref = c.getSharedPreferences("mitra", Context.MODE_PRIVATE).getString("theme", "auto");
+        boolean sysDark = (c.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+        dark = "dark".equals(pref) || ("auto".equals(pref) && sysDark);
+        if (dark) {
+            BG = Color.parseColor("#131314"); SURFACE = Color.parseColor("#1E1F20"); TEXT = Color.parseColor("#E8EAED");
+            MUTED = Color.parseColor("#9AA0A6"); BOT_BUBBLE = Color.parseColor("#2A2B2E"); CHIP_BG = Color.parseColor("#1E1F20");
+            CHIP_STROKE = Color.parseColor("#3C4043"); INPUT_BG = Color.parseColor("#2A2B2E"); SAFFRON_DARK = Color.parseColor("#FF9F5A");
+        } else {
+            BG = Color.parseColor("#F7F8FA"); SURFACE = Color.WHITE; TEXT = Color.parseColor("#1F1F1F");
+            MUTED = Color.parseColor("#5F6368"); BOT_BUBBLE = Color.parseColor("#EEF1F5"); CHIP_BG = Color.WHITE;
+            CHIP_STROKE = Color.parseColor("#DADCE0"); INPUT_BG = Color.parseColor("#EEF1F5"); SAFFRON_DARK = Color.parseColor("#E2551A");
+        }
+    }
+
+    /** Window/status/navigation bar colours for the current palette. */
+    static void window(android.app.Activity a) {
+        try {
+            android.view.Window w = a.getWindow();
+            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(BG));
+            w.setStatusBarColor(BG);
+            w.setNavigationBarColor(BG);
+            int f = w.getDecorView().getSystemUiVisibility();
+            if (!dark) f |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR; else f &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            if (android.os.Build.VERSION.SDK_INT >= 26) {
+                if (!dark) f |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR; else f &= ~View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            }
+            w.getDecorView().setSystemUiVisibility(f);
+        } catch (Exception ignored) { }
+    }
+
+    /** Outlined suggestion chip background. */
+    static Drawable chip(Context c) {
+        return ripple(stroke(CHIP_BG, CHIP_STROKE, dp(c, 1), dp(c, 20)), 0x33F26A1B);
+    }
 
     private Ui() {}
 

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v5.0: Mitra as the phone's digital assistant (long-press Home / power opens Mitra). -->
+<voice-interaction-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:sessionService="com.playrang.rangstudio.MitraSessionService"
+    android:recognitionService="com.playrang.rangstudio.MitraRecognitionService"
+    android:settingsActivity="com.playrang.rangstudio.AgentSetupActivity"
+    android:supportsAssist="true"
+    android:supportsLaunchVoiceAssistFromKeyguard="true" />

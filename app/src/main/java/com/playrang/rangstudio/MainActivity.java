@@ -52,8 +52,9 @@ public class MainActivity extends Activity implements ActionHandler.Host {
 
     static final String GREETING = "नमस्ते, मैं मित्र हूँ, आपका मित्र। आप मुझसे कोई भी सवाल पूछ सकते हैं और कुछ भी काम करा सकते हैं।";
     // v4.1: fewer, shorter suggestions so the home screen stays clean on small phones
-    static final String[] CHIPS = {"YouTube पर भजन चलाओ", "किसी को कॉल करो", "सुबह 6 बजे का अलार्म लगाओ", "मुझे एक चुटकुला सुनाओ", "बैटरी कितनी है?"};
-    private static final int MENU_LIVE = 1, MENU_CONV = 2, MENU_MUTE = 3, MENU_WAKE = 4, MENU_SETTINGS = 5;
+    // v5.0: Google-Assistant-style suggestion chips, including the new powers
+    static final String[] CHIPS = {"🎬 वीडियो बनाओ", "YouTube पर भजन चलाओ", "मेरे मैसेज पढ़ो", "टॉर्च जलाओ", "सुबह 6 बजे का अलार्म लगाओ", "मुझे एक चुटकुला सुनाओ"};
+    private static final int MENU_LIVE = 1, MENU_CONV = 2, MENU_MUTE = 3, MENU_WAKE = 4, MENU_SETTINGS = 5, MENU_VIDEO = 6, MENU_POWER = 7, MENU_SHEET = 8;
     private static final String BUBBLE_TAG = "bubble";
     private static final int REQ_MIC = 7;
     static final String EXTRA_START_WAKE = "start_wake";
@@ -68,43 +69,52 @@ public class MainActivity extends Activity implements ActionHandler.Host {
     private HorizontalScrollView chipBar;
     private boolean chipsUsed;
 
-    private TextToSpeech tts;
-    private boolean ttsReady;
-    private String pendingSpeech;
-    private SpeechRecognizer sr;
+    private Voice tts;
+    private Ear ear;
+    private DotsView dots;
     private boolean listening;
     private boolean busy;
     private boolean convMode, resumed;
     private final ListenBackoff convBackoff = new ListenBackoff();
-    private SilentMic quiet;
-    private String lastUtt;
-    private int utter;
-    private final SilentMic.EarlyStop early = new SilentMic.EarlyStop();
     private String lastUserText = "";
+    private int notices;
 
     private SharedPreferences prefs;
     private ActionHandler actions;
-    private String ttsLocale;
-    private final java.util.Set<String> ttsWarned = new java.util.HashSet<>();
 
     Lang lang() { return Lang.get(prefs.getString("lang", "auto")); }
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        Ui.init(this);
+        Ui.window(this);
         prefs = getSharedPreferences("mitra", MODE_PRIVATE);
         actions = new ActionHandler(this, this, exec);
         buildUi();
         initTts();
+        ear = new Ear(this, new EarCb());
         addBot(lang().greeting);
         speak(lang().greeting);
         // v4.0 speed: warm the AI connection and the recognizer while the greeting plays
         final boolean gem = geminiKey().trim().length() > 10;
         try { exec.execute(() -> AiClient.warmUp(gem)); } catch (Exception ignored) { }
-        main.postDelayed(this::prewarmRecognizer, 1200);
         if (getIntent() != null && getIntent().getBooleanExtra(EXTRA_START_WAKE, false)) WakeService.start(this);
         else WakeService.startIfEnabled(this);
         main.postDelayed(this::offerWake, 2500);
+        main.postDelayed(this::checkWakeModel, 3000);
+    }
+
+    /** "हमेशा सुनें" is on but the offline model is missing: say so once per launch instead of silently doing nothing. */
+    private void checkWakeModel() {
+        if (isFinishing() || !WakeService.enabled(this) || ModelManager.ready(this)) return;
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("‘मित्र’ सुनने के लिए मॉडल चाहिए")
+                .setMessage("‘हमेशा सुनें’ चालू है, पर ‘मित्र’ शब्द पहचानने वाला ऑफ़लाइन मॉडल (~44 MB) अभी डाउनलोड नहीं हुआ — इसलिए अभी मित्र ‘मित्र’ बोलने पर नहीं जागेगा। "
+                        + "एक बार डाउनलोड कर लीजिए (Wi-Fi बेहतर)।")
+                .setPositiveButton("अभी डाउनलोड करें", (d, w) -> startActivity(new Intent(this, WakeSetupActivity.class)))
+                .setNegativeButton("बाद में", null)
+                .show();
     }
 
     @Override
@@ -113,22 +123,13 @@ public class MainActivity extends Activity implements ActionHandler.Host {
         if (i != null && i.getBooleanExtra(EXTRA_START_WAKE, false)) WakeService.start(this);
     }
 
-    private void prewarmRecognizer() {
-        if (isFinishing() || sr != null) return;
-        if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return;
-        try {
-            if (!SpeechRecognizer.isRecognitionAvailable(this)) return;
-            sr = SpeechRecognizer.createSpeechRecognizer(this); // binds the recognition service now, not on the first tap
-            sr.setRecognitionListener(new Listener());
-        } catch (Exception e) { sr = null; }
-    }
-
     private String autoSr() { return prefs.getString("auto_sr", "hi-IN"); }
 
     private void openLive() {
         if (tts != null) tts.stop();
         if (convMode) endConversation(true);
         if (listening) stopListening();
+        ear.cancel();
         startActivity(new Intent(this, LiveActivity.class));
     }
 
@@ -159,16 +160,15 @@ public class MainActivity extends Activity implements ActionHandler.Host {
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setBackground(Ui.gradient(Ui.SAFFRON_LIGHT, Ui.SAFFRON_DARK));
+        header.setBackgroundColor(Ui.BG); // v5.0: clean assistant-style header
         header.setPadding(dp(12), dp(4), dp(4), dp(4));
         header.setMinimumHeight(dp(56));
-        header.setElevation(dp(4));
 
         ImageView avatar = new ImageView(this);
         avatar.setImageResource(R.mipmap.ic_launcher_round);
         avatar.setContentDescription("मित्र");
         FrameLayout avWrap = new FrameLayout(this);
-        avWrap.setBackground(Ui.round(Color.WHITE, dp(20)));
+        avWrap.setBackground(Ui.round(Ui.SURFACE, dp(20)));
         avWrap.setPadding(dp(2), dp(2), dp(2), dp(2));
         avWrap.addView(avatar, new FrameLayout.LayoutParams(dp(36), dp(36)));
         header.addView(avWrap, new LinearLayout.LayoutParams(dp(40), dp(40)));
@@ -178,13 +178,13 @@ public class MainActivity extends Activity implements ActionHandler.Host {
         titles.setPadding(dp(10), 0, dp(4), 0);
         TextView title = new TextView(this);
         title.setText("मित्र");
-        title.setTextColor(Color.WHITE);
+        title.setTextColor(Ui.TEXT);
         title.setTextSize(19);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         Ui.oneLine(title);
         statusText = new TextView(this);
         statusText.setText(lang().online);
-        statusText.setTextColor(Color.parseColor("#FFF3E8"));
+        statusText.setTextColor(Ui.MUTED);
         statusText.setTextSize(12);
         Ui.oneLine(statusText);
         titles.addView(title);
@@ -202,7 +202,7 @@ public class MainActivity extends Activity implements ActionHandler.Host {
         muteBtn.setOnClickListener(v -> toggleMute());
         header.addView(muteBtn, new LinearLayout.LayoutParams(dp(48), dp(48)));
         TextView more = headerIcon("⋮");
-        more.setTextColor(Color.WHITE);
+        more.setTextColor(Ui.TEXT);
         more.setTypeface(Typeface.DEFAULT_BOLD);
         more.setContentDescription("और विकल्प: Live बात, बातचीत मोड, आवाज़, हमेशा सुनें, सेटिंग्स");
         more.setOnClickListener(this::showMenu);
@@ -221,7 +221,7 @@ public class MainActivity extends Activity implements ActionHandler.Host {
         day.setTextSize(12);
         day.setTextColor(Ui.MUTED);
         day.setGravity(Gravity.CENTER);
-        day.setBackground(Ui.round(Color.parseColor("#FBE6D4"), dp(10)));
+        day.setBackground(Ui.round(Ui.BOT_BUBBLE, dp(10)));
         day.setPadding(dp(10), dp(3), dp(10), dp(3));
         LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         dlp.gravity = Gravity.CENTER_HORIZONTAL;
@@ -244,13 +244,13 @@ public class MainActivity extends Activity implements ActionHandler.Host {
             TextView chip = new TextView(this);
             chip.setText(c);
             chip.setTextSize(14);
-            chip.setTextColor(Ui.SAFFRON_DARK);
+            chip.setTextColor(Ui.TEXT);
             chip.setGravity(Gravity.CENTER);
             Ui.oneLine(chip);
-            chip.setBackground(Ui.ripple(Ui.stroke(Ui.CHIP_BG, Color.parseColor("#FFC79A"), dp(1), dp(20)), 0x33F26A1B));
+            chip.setBackground(Ui.chip(this));
             chip.setPadding(dp(14), 0, dp(14), 0);
             chip.setMinHeight(dp(40));
-            chip.setOnClickListener(v -> submit(c));
+            chip.setOnClickListener(v -> submit(c.replace("🎬 ", "")));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48));
             lp.rightMargin = dp(8);
             chips.addView(chip, lp);
@@ -258,17 +258,24 @@ public class MainActivity extends Activity implements ActionHandler.Host {
         chipBar.addView(chips);
         root.addView(chipBar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
+        // v5.0: coloured listening dots (shown only while listening / thinking)
+        dots = new DotsView(this);
+        dots.setVisibility(View.GONE);
+        dots.setClickable(true);
+        dots.setOnClickListener(v -> { if (listening) stopListening(); });
+        root.addView(dots, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)));
+
         // Compact input bar: text field + one big primary button (🎤 talk to Mitra, turns into ➤ send while typing)
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setBackgroundColor(Color.WHITE);
+        bar.setBackgroundColor(Ui.SURFACE);
         bar.setElevation(dp(8));
         bar.setPadding(dp(10), dp(8), dp(10), dp(8));
 
         input = new EditText(this);
         input.setHint(lang().hint);
-        input.setHintTextColor(Color.parseColor("#9C8B7E"));
+        input.setHintTextColor(Ui.MUTED);
         input.setTextColor(Ui.TEXT);
         input.setTextSize(16);
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
@@ -277,7 +284,7 @@ public class MainActivity extends Activity implements ActionHandler.Host {
         input.setMinHeight(dp(48));
         input.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
         input.setImeOptions(EditorInfo.IME_ACTION_SEND | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
-        input.setBackground(Ui.round(Color.parseColor("#F5EEE8"), dp(24)));
+        input.setBackground(Ui.round(Ui.INPUT_BG, dp(24)));
         input.setPadding(dp(16), dp(8), dp(16), dp(8));
         input.setOnEditorActionListener((v, id, ev) -> {
             if (id == EditorInfo.IME_ACTION_SEND || (ev != null && ev.getKeyCode() == KeyEvent.KEYCODE_ENTER)) { sendTyped(); return true; }
@@ -311,11 +318,14 @@ public class MainActivity extends Activity implements ActionHandler.Host {
     private void showMenu(View anchor) {
         PopupMenu pm = new PopupMenu(this, anchor);
         Menu m = pm.getMenu();
+        m.add(0, MENU_SHEET, 0, "✨  असिस्टेंट (बोलकर पूछें)");
         m.add(0, MENU_LIVE, 0, "🎙️  Live बात (आवाज़ में बात)");
+        m.add(0, MENU_VIDEO, 1, "🎬  वीडियो बनाओ");
         m.add(0, MENU_CONV, 1, convMode ? "⏹️  बातचीत मोड बंद करें" : "📞  बातचीत मोड (लगातार बात)");
         m.add(0, MENU_MUTE, 2, isMuted() ? "🔊  जवाब बोलकर सुनाएँ" : "🔇  आवाज़ बंद करें");
         m.add(0, MENU_WAKE, 3, "👂  हमेशा सुनें (‘मित्र’ बोलकर जगाएँ)");
-        m.add(0, MENU_SETTINGS, 4, "⚙️  सेटिंग्स और जानकारी");
+        m.add(0, MENU_POWER, 4, "🤖  मित्र को और ताक़त दें (एजेंट, असिस्टेंट)");
+        m.add(0, MENU_SETTINGS, 5, "⚙️  सेटिंग्स और जानकारी");
         pm.setOnMenuItemClickListener(item -> {
             switch (item.getItemId()) {
                 case MENU_LIVE: openLive(); return true;
@@ -323,6 +333,9 @@ public class MainActivity extends Activity implements ActionHandler.Host {
                 case MENU_MUTE: toggleMute(); return true;
                 case MENU_WAKE: startActivity(new Intent(this, WakeSetupActivity.class)); return true;
                 case MENU_SETTINGS: startActivity(new Intent(this, SettingsActivity.class)); return true;
+                case MENU_VIDEO: startActivity(new Intent(this, VideoMakerActivity.class)); return true;
+                case MENU_POWER: startActivity(new Intent(this, AgentSetupActivity.class)); return true;
+                case MENU_SHEET: if (listening) stopListening(); startActivity(new Intent(this, VoiceActivity.class).putExtra(VoiceActivity.EXTRA_ASSIST, true)); return true;
                 default: return false;
             }
         });
@@ -410,6 +423,7 @@ public class MainActivity extends Activity implements ActionHandler.Host {
         tv.setTextSize(16);
         tv.setLineSpacing(dp(2), 1f);
         tv.setTextColor(mine ? Color.WHITE : Ui.TEXT);
+        tv.setLinkTextColor(mine ? Color.WHITE : Ui.SAFFRON_DARK);
         tv.setMaxWidth(Ui.bubbleMaxWidth(this));
         tv.setTag(BUBBLE_TAG);
         box.addView(tv);
@@ -476,7 +490,7 @@ public class MainActivity extends Activity implements ActionHandler.Host {
                 opt.setText((labels.size() > 1 ? (i + 1) + ".  " : "") + labels.get(i));
                 opt.setTextSize(15);
                 opt.setTextColor(Ui.SAFFRON_DARK);
-                opt.setBackground(Ui.ripple(Ui.stroke(Ui.CHIP_BG, Color.parseColor("#FFC79A"), dp(1), dp(16)), 0x33F26A1B));
+                opt.setBackground(Ui.chip(this));
                 opt.setPadding(dp(14), dp(10), dp(14), dp(10));
                 opt.setGravity(Gravity.CENTER_VERTICAL);
                 opt.setMinHeight(dp(48));
@@ -511,7 +525,7 @@ public class MainActivity extends Activity implements ActionHandler.Host {
 
     private void submit(String text) {
         if (tts != null) tts.stop();
-        if (quiet != null) quiet.unmuteNow(); // an instant local answer must not be swallowed by the mic's beep-mute
+        SilentMic.unmuteAll(); // an instant local answer must not be swallowed by the mic's beep-mute
         addBubble(text, true);
         lastUserText = text;
         String learned = Lang.learn(autoSr(), text);
@@ -526,7 +540,7 @@ public class MainActivity extends Activity implements ActionHandler.Host {
             // fall through to AI
         }
         if (busy) {
-            addBot("एक पल रुकिए, पिछले सवाल का जवाब आ रहा है… 🙏");
+            botSay("एक पल रुकिए, पिछले सवाल का जवाब आ रहा है… 🙏");
             return;
         }
         Convo.add("user", text);
@@ -564,6 +578,15 @@ public class MainActivity extends Activity implements ActionHandler.Host {
         final SentenceBuffer buf = new SentenceBuffer();
         final boolean[] spoke = {false};
         final TextView[] live = {null};
+        final Runnable[] stuckGuard = new Runnable[1];
+        stuckGuard[0] = () -> { // never stay "busy" (and silent) forever if the network hangs
+            if (!busy) return;
+            busy = false;
+            main.removeCallbacks(anim[0]);
+            statusText.setText(lang().online);
+            botSay(AiClient.sorry());
+        };
+        main.postDelayed(stuckGuard[0], 45000);
         exec.execute(() -> {
             final AiClient.Result r = AiClient.askStream(snapshot, key, model, Lang.aiLine(lang(), lastUserText), 20, delta -> {
                 final List<String> ready = buf.push(delta);
@@ -589,8 +612,11 @@ public class MainActivity extends Activity implements ActionHandler.Host {
                     chat.removeView(row);
                 }
                 statusText.setText(lang().online);
+                if (!busy) return; // the 45 s guard already answered
+                main.removeCallbacks(stuckGuard[0]);
                 String txt = r.text == null || r.text.trim().isEmpty() ? (buf.text().trim().isEmpty() ? AiClient.sorry() : buf.text()) : r.text;
-                String shown = clean(actions.runTags(txt));
+                String shown;
+                try { shown = clean(actions.runTags(txt)); } catch (Exception e) { shown = clean(txt); }
                 if (shown.isEmpty()) shown = "ठीक है! 👍";
                 Convo.add("assistant", shown);
                 if (live[0] != null) { live[0].setText(shown); scrollDown(); }
@@ -598,10 +624,11 @@ public class MainActivity extends Activity implements ActionHandler.Host {
                 busy = false;
                 if (spoke[0]) {
                     String rest = buf.flush();
-                    if (!rest.isEmpty()) speakQueued(rest);
-                    else if (tts == null || !tts.isSpeaking()) spoke(lastUtt);
+                    if (isMuted() && !convMode) afterSpeech();
+                    else tts.speak(rest, false, MainActivity.this::afterSpeech);
                 } else {
                     speak(shown);
+                    if (isMuted() && !convMode) afterSpeech();
                 }
             });
         });
@@ -629,7 +656,7 @@ public class MainActivity extends Activity implements ActionHandler.Host {
         main.postDelayed(tick[0], 1000);
     }
 
-    // ------------------------------------------------------------------ TTS
+    // ------------------------------------------------------------------ TTS (v5.0: Voice helper — Google TTS engine, queued until ready, never stuck)
     private boolean isMuted() { return prefs.getBoolean("muted", false); }
 
     private void toggleMute() {
@@ -641,48 +668,44 @@ public class MainActivity extends Activity implements ActionHandler.Host {
     }
 
     private void initTts() {
-        tts = new TextToSpeech(this, status -> {
-            if (status != TextToSpeech.SUCCESS) return;
-            int r = tts.setLanguage(new Locale("hi", "IN"));
-            if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) {
-                r = tts.setLanguage(new Locale("hi"));
-                if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) tts.setLanguage(Locale.getDefault());
+        tts = new Voice(this, this::lang);
+        tts.setNotice((kind, msg) -> {
+            if (notices++ > 3) return;
+            addBot("ℹ️ " + msg);
+            if (kind == Voice.N_NO_HINDI) {
+                // a one-off choice that opens the voice-data installer
+                final LinearLayout box = new LinearLayout(this);
+                TextView opt = new TextView(this);
+                opt.setText("⬇️  हिंदी आवाज़ डाउनलोड करें");
+                opt.setTextSize(15);
+                opt.setTextColor(Ui.SAFFRON_DARK);
+                opt.setBackground(Ui.chip(this));
+                opt.setPadding(dp(14), dp(10), dp(14), dp(10));
+                opt.setOnClickListener(v -> { try { startActivity(tts.installVoiceIntent()); } catch (Exception e) {
+                    try { startActivity(new Intent("com.android.settings.TTS_SETTINGS")); } catch (Exception ignored) { } } });
+                box.addView(opt);
+                chat.addView(box);
+                scrollDown();
             }
-            tts.setSpeechRate(1.0f);
-            tts.setPitch(1.05f);
-            tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
-                @Override public void onStart(String id) { }
-                @Override public void onDone(String id) { main.post(() -> spoke(id)); }
-                @Override public void onError(String id) { main.post(() -> spoke(id)); }
-            });
-            ttsReady = true;
-            if (pendingSpeech != null) { String p = pendingSpeech; pendingSpeech = null; speakForce(p); }
         });
     }
 
     private void speak(String text) {
         if (isMuted() && !convMode) return; // conversation mode always speaks
-        speakForce(text);
+        tts.speak(text, true, this::afterSpeech);
     }
 
     /** Adds a sentence to the speech queue (streamed replies start speaking before they are complete). */
     private void speakQueued(String text) {
         if (isMuted() && !convMode) return;
-        String s = text.replaceAll("https?://\\S+", "")
-                .replaceAll("[\\x{1F000}-\\x{1FAFF}\\x{2600}-\\x{27BF}\\x{FE0F}\\x{200D}\\x{2B00}-\\x{2BFF}]", "")
-                .replace("*", "").replace("#", "").replace("•", "").trim();
-        if (s.isEmpty()) return;
-        if (!ttsReady || tts == null) { pendingSpeech = pendingSpeech == null ? s : pendingSpeech + " " + s; return; }
-        if (quiet != null && !listening) quiet.unmuteNow();
-        useVoiceFor(s);
-        lastUtt = "mitra" + (utter++);
-        tts.speak(s, TextToSpeech.QUEUE_ADD, null, lastUtt);
+        tts.speak(text, false, null);
     }
 
-    /** Called when an utterance finished: in conversation mode, listen again. */
-    private void spoke(String id) {
-        if (id == null || !id.equals(lastUtt)) return;
-        if (convMode && resumed && !busy && !listening && (tts == null || !tts.isSpeaking())) convListen();
+    private void speakForce(String text) { tts.speak(text, true, this::afterSpeech); }
+
+    /** Everything said: in conversation mode, listen again. */
+    private void afterSpeech() {
+        if (convMode && resumed && !busy && !listening && !tts.isSpeaking() && !Agent.isRunning()) convListen();
     }
 
     // ------------------------------------------------------------------ conversation mode ("बातचीत मोड")
@@ -710,71 +733,21 @@ public class MainActivity extends Activity implements ActionHandler.Host {
         startListening();
     }
 
-    private void speakForce(String text) {
-        String s = text.replaceAll("https?://\\S+", "")
-                .replaceAll("[\\x{1F000}-\\x{1FAFF}\\x{2600}-\\x{27BF}\\x{FE0F}\\x{200D}\\x{2B00}-\\x{2BFF}]", "")
-                .replace("*", "").replace("#", "").replace("•", "").trim();
-        if (s.isEmpty()) return;
-        if (!ttsReady || tts == null) { pendingSpeech = s; return; }
-        if (quiet != null && !listening) quiet.unmuteNow();
-        useVoiceFor(s);
-        lastUtt = "mitra" + (utter++);
-        tts.speak(s, TextToSpeech.QUEUE_FLUSH, null, lastUtt);
-    }
-
-    /** Picks the TTS voice from the reply's script / chosen language; falls back to Hindi, then English. */
-    private void useVoiceFor(String s) {
-        String want = Lang.ttsForText(s, lang());
-        if (want.equals(ttsLocale)) return;
-        int r = tts.setLanguage(Locale.forLanguageTag(want));
-        boolean missing = r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED;
-        if (missing) {
-            if (ttsWarned.add(want)) {
-                Toast.makeText(this, "इस भाषा (" + want + ") की आवाज़ फ़ोन में नहीं मिली — Google Text-to-speech ऐप में यह भाषा की voice "
-                        + "डाउनलोड करें (⋮ मेनू › सेटिंग्स › आवाज़)। अभी हिंदी आवाज़ में सुना रहा हूँ।", Toast.LENGTH_LONG).show();
-            }
-            r = tts.setLanguage(new Locale("hi", "IN"));
-            if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) {
-                r = tts.setLanguage(new Locale("en", "IN"));
-                if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) tts.setLanguage(Locale.getDefault());
-            }
-        }
-        ttsLocale = want;
-    }
-
-    // ------------------------------------------------------------------ speech input
-    /** In-app recognizer only (never the Google popup), quiet and preferring on-device recognition. */
-    private Intent recognizerIntent() {
-        return SilentMic.intent(Lang.srLocale(lang(), autoSr()), 1);
-    }
-
+    // ------------------------------------------------------------------ speech input (v5.0: Ear — no silent failures)
     private void startListening() {
         if (tts != null) tts.stop();
         if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             askMic();
             return;
         }
-        if (!SpeechRecognizer.isRecognitionAvailable(this)) { noRecognizer(); return; }
-        early.reset();
-        try {
-            if (sr == null) {
-                sr = SpeechRecognizer.createSpeechRecognizer(this);
-                sr.setRecognitionListener(new Listener());
-            }
-            listening = true;
-            WakeService.pause(this, "ui", convMode ? 0 : 60000);
-            input.setHint(lang().listening);
-            statusText.setText("सुन रहा है…");
-            updateButtons();
-            if (quiet == null) quiet = new SilentMic(this);
-            quiet.mute(tts != null && tts.isSpeaking());
-            sr.startListening(recognizerIntent());
-        } catch (Exception e) {
-            listening = false;
-            if (quiet != null) quiet.unmuteNow();
-            updateButtons();
-            noRecognizer();
-        }
+        listening = true;
+        WakeService.pause(this, "ui", convMode ? 0 : 60000);
+        input.setHint(lang().listening);
+        statusText.setText("सुन रहा है…");
+        dots.setVisibility(View.VISIBLE);
+        dots.setMode(DotsView.IDLE);
+        updateButtons();
+        ear.start(Lang.srLocale(lang(), autoSr()), convMode ? 15000 : 12000, true);
     }
 
     /** Explains in Hindi why the mic is needed, then shows Android's permission prompt. */
@@ -792,87 +765,58 @@ public class MainActivity extends Activity implements ActionHandler.Host {
                 .show();
     }
 
+    /** Stops listening; what was said is still delivered. */
     private void stopListening() {
-        early.reset();
-        if (sr != null) sr.stopListening();
+        if (ear != null && ear.listening()) ear.stop();
         endListeningUi();
     }
 
     private void endListeningUi() {
-        early.reset();
         listening = false;
         if (!convMode) WakeService.resume(this, "ui");
         input.setHint(lang().hint);
         statusText.setText(lang().online);
+        if (dots != null) dots.setVisibility(View.GONE);
+        micBtn.setScaleX(1f);
+        micBtn.setScaleY(1f);
         updateButtons();
     }
 
-    /** No popup fallback any more (the Google mic dialog kept appearing): just tell the user. */
-    private void noRecognizer() {
-        if (convMode) endConversation(true);
-        Toast.makeText(this, "इस फ़ोन में आवाज़ पहचानने की सुविधा नहीं मिली। Google ऐप इंस्टॉल/अपडेट करें, या लिखकर पूछिए।", Toast.LENGTH_LONG).show();
-    }
-
-    private class Listener implements RecognitionListener {
-        public void onReadyForSpeech(Bundle p) { } // stay muted until the session ends so the stop beep is silent too
-        public void onBeginningOfSpeech() { }
-        public void onRmsChanged(float v) {
-            if (listening) micBtn.setScaleX(1f + Math.min(Math.max(v, 0f), 10f) / 40f);
-            if (listening) micBtn.setScaleY(micBtn.getScaleX());
+    private final class EarCb implements Ear.Cb {
+        public void onListening() { dots.setMode(DotsView.LISTEN); }
+        public void onLevel(float v) {
+            dots.setLevel(v);
+            if (listening) { micBtn.setScaleX(1f + v / 4f); micBtn.setScaleY(1f + v / 4f); }
         }
-        public void onBufferReceived(byte[] b) { }
-        public void onEndOfSpeech() { micBtn.setScaleX(1f); micBtn.setScaleY(1f); }
-        public void onError(int error) {
-            micBtn.setScaleX(1f); micBtn.setScaleY(1f);
-            if (quiet != null) quiet.unmuteSoon();
-            endListeningUi();
-            if (SilentMic.retryOnline(error)) { main.postDelayed(MainActivity.this::startListening, 300); return; }
-            if (convMode && (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT)) {
-                long d = convBackoff.onEmpty();
-                if (d == ListenBackoff.STOP) { endConversation(true); addBot("कोई आवाज़ नहीं आई, बातचीत मोड बंद कर दिया। ⋮ मेनू › 📞 बातचीत मोड से फिर शुरू करें।"); }
-                else main.postDelayed(MainActivity.this::convListen, d);
-                return;
-            }
-            if (convMode && (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY || error == SpeechRecognizer.ERROR_CLIENT)) {
-                main.postDelayed(MainActivity.this::convListen, 800);
-                return;
-            }
-            if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
-                Toast.makeText(MainActivity.this, "आवाज़ साफ़ नहीं आई, फिर से 🎤 दबाकर बोलिए।", Toast.LENGTH_SHORT).show();
-            } else if (error == SpeechRecognizer.ERROR_NETWORK || error == SpeechRecognizer.ERROR_NETWORK_TIMEOUT) {
-                Toast.makeText(MainActivity.this, "इंटरनेट जाँचिए, आवाज़ पहचानने के लिए नेटवर्क चाहिए।", Toast.LENGTH_SHORT).show();
-            } else if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) {
-                Toast.makeText(MainActivity.this, "एक पल रुकिए, फिर 🎤 दबाइए।", Toast.LENGTH_SHORT).show();
-            } else {
-                // unknown recognizer error: recreate it next time, never open the Google popup
-                if (sr != null) { try { sr.destroy(); } catch (Exception ignored) { } sr = null; }
-                if (convMode) endConversation(true);
-                Toast.makeText(MainActivity.this, "आवाज़ पहचान में दिक्कत आई, फिर से 🎤 दबाइए।", Toast.LENGTH_SHORT).show();
-            }
+        public void onPartial(String t) {
+            input.setText(t);
+            input.setSelection(input.getText().length());
         }
-        public void onResults(Bundle results) {
-            micBtn.setScaleX(1f); micBtn.setScaleY(1f);
-            if (quiet != null) quiet.unmuteSoon();
+        public void onFinal(String t) {
             endListeningUi();
-            ArrayList<String> r = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
             input.setText("");
-            if (r != null && !r.isEmpty() && r.get(0).trim().length() > 0) { convBackoff.reset(); submit(r.get(0).trim()); }
-            else if (convMode) {
+            convBackoff.reset();
+            submit(t);
+        }
+        public void onFail(int reason, String msg) {
+            endListeningUi();
+            input.setText("");
+            if (convMode && reason == EarPolicy.R_SILENCE) {
                 long d = convBackoff.onEmpty();
-                if (d == ListenBackoff.STOP) { endConversation(true); addBot("कोई आवाज़ नहीं आई, बातचीत मोड बंद कर दिया। ⋮ मेनू › 📞 बातचीत मोड से फिर शुरू करें।"); }
-                else main.postDelayed(MainActivity.this::convListen, d);
+                if (d == ListenBackoff.STOP) {
+                    endConversation(true);
+                    botSay("कोई आवाज़ नहीं आई, इसलिए बातचीत मोड बंद कर दिया। ⋮ मेनू › 📞 बातचीत मोड से फिर शुरू करें।");
+                } else main.postDelayed(MainActivity.this::convListen, d);
+                return;
+            }
+            if (convMode && reason != EarPolicy.R_SILENCE) endConversation(true);
+            // v5.0: never silent — show AND speak why nothing happened
+            addBot("🎤 " + msg);
+            tts.speak(msg, true, null);
+            if (reason == EarPolicy.R_NO_RECOGNIZER) {
+                try { startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("market://details?id=com.google.android.tts"))); } catch (Exception ignored) { }
             }
         }
-        public void onPartialResults(Bundle partial) {
-            ArrayList<String> r = partial.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-            if (r != null && !r.isEmpty()) {
-                input.setText(r.get(0));
-                input.setSelection(input.getText().length());
-                // a complete command already? finish now instead of waiting for the silence timeout
-                early.onPartial(r.get(0), () -> { if (listening && sr != null) try { sr.stopListening(); } catch (Exception ignored) { } });
-            }
-        }
-        public void onEvent(int t, Bundle p) { }
     }
 
     @Override
@@ -893,10 +837,10 @@ public class MainActivity extends Activity implements ActionHandler.Host {
         resumed = true;
         if (convMode) WakeService.pause(this, "ui", 0);
         if (convMode && !busy && !listening && (tts == null || !tts.isSpeaking())) main.postDelayed(this::convListen, 600);
+        if (tts != null) tts.resetLanguage();
         updateHeader();
         actions.resumeQueue(); // multi-step: continue after a call / another app
         if (input != null && !listening) { input.setHint(lang().hint); statusText.setText(lang().online); }
-        ttsLocale = null;
         if (prefs.getBoolean("clear_chat", false)) {
             prefs.edit().putBoolean("clear_chat", false).apply();
             Convo.clear();
@@ -913,19 +857,17 @@ public class MainActivity extends Activity implements ActionHandler.Host {
     protected void onPause() {
         super.onPause();
         resumed = false;
-        if (listening) stopListening();
-        if (quiet != null) quiet.unmuteNow();
+        if (listening) { ear.cancel(); endListeningUi(); }
+        SilentMic.unmuteAll();
         WakeService.resume(this, "ui");
     }
 
     @Override
     protected void onDestroy() {
         main.removeCallbacksAndMessages(null);
-        early.reset();
         actions.dispose();
-        if (quiet != null) quiet.unmuteNow();
-        if (sr != null) { sr.destroy(); sr = null; }
-        if (tts != null) { tts.stop(); tts.shutdown(); }
+        if (ear != null) ear.destroy();
+        if (tts != null) tts.shutdown();
         exec.shutdownNow();
         super.onDestroy();
     }

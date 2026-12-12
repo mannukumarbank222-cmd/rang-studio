@@ -53,6 +53,9 @@ public class WakeService extends Service {
     static final String ACT_REFRESH = "com.playrang.rangstudio.WAKE_REFRESH";
 
     static volatile boolean running;
+    /** v5.0: true while the Vosk loop holds the microphone; {@link Ear} waits for it to let go before listening. */
+    private static volatile boolean micOn;
+    static boolean micInUse() { return micOn; }
     private static final Map<String, Long> pauses = new HashMap<>(); // reason -> until (ms)
 
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -316,7 +319,7 @@ public class WakeService extends Service {
                     pauseDirty = false;
                     String why = pausedWhy();
                     if (why != null) {
-                        if (!paused) { paused = true; if (rec != null) { rec.stop(); rec.release(); rec = null; } }
+                        if (!paused) { paused = true; if (rec != null) { rec.stop(); rec.release(); rec = null; } micOn = false; }
                         state("call".equals(why) ? "मित्र रुका है — कॉल चल रही है"
                                 : "screen".equals(why) ? "मित्र रुका है — स्क्रीन बंद है (बैटरी बचत)"
                                 : "मित्र रुका है — ऐप में बात हो रही है");
@@ -329,6 +332,7 @@ public class WakeService extends Service {
                                 AudioFormat.ENCODING_PCM_16BIT, Math.max(min, rate * 2));
                         if (rec.getState() != AudioRecord.STATE_INITIALIZED) { rec.release(); rec = null; paused = true; Thread.sleep(2000); continue; }
                         rec.startRecording();
+                        micOn = true;
                         if (gram != null) gram.close();
                         gram = new Recognizer(model, rate, WakeWord.VOSK_GRAMMAR);
                         gram.setWords(true);
@@ -350,6 +354,7 @@ public class WakeService extends Service {
                     segStart = total;
                     if (cmd != null) {
                         rec.stop(); rec.release(); rec = null; paused = true;
+                        micOn = false;
                         pause(this, "voice", 20000); // VoiceActivity takes over the mic; auto-resume if it never opens
                         final String c = cmd;
                         main.post(() -> onWake(c));
@@ -369,6 +374,7 @@ public class WakeService extends Service {
             if (alive) main.postDelayed(() -> { if (alive) startVosk(); }, 3000);
         } finally {
             try { if (rec != null) { rec.stop(); rec.release(); } } catch (Exception ignored) { }
+            micOn = false;
             if (gram != null) gram.close();
             model.close();
         }

@@ -125,7 +125,7 @@ final class CommandParser {
             "ব্যাটারি", "பேட்டரி", "బ్యాటరీ", "ਬੈਟਰੀ", "બેટરી", "ಬ್ಯಾಟರಿ", "ബാറ്ററി", "ବ୍ୟାଟେରୀ", "بیٹری"};
     static final String[] BATTERY_Q = {"कितनी", "कितना", "kitni", "kitna", "how much", "level", "percent", "प्रतिशत", "परसेंट", "बची", "bachi",
             "बचा", "bacha", "status", "kya hai", "क्या है", "batao", "बताओ", "how", "ketto", "কত", "எவ்வளவு", "ఎంత", "ਕਿੰਨੀ", "કેટલી", "किती"};
-    static final String[] WIFI = {"वाईफाई", "वाई फाई", "वाइफाइ", "wifi", "wi fi", "wi-fi", "wai fai", "ওয়াইফাই", "வைஃபை", "వైఫై", "ਵਾਈਫਾਈ", "વાઇફાઇ", "ವೈಫೈ", "വൈഫൈ"};
+    static final String[] WIFI = {"वाईफाई", "वाई फाई", "वाई-फाई", "वाई-फ़ाई", "वाइ-फाइ", "वाई फ़ाई", "वाइफाइ", "wifi", "wi fi", "wi-fi", "wai fai", "ওয়াইফাই", "வைஃபை", "వైఫై", "ਵਾਈਫਾਈ", "વાઇફાઇ", "ವೈಫೈ", "വൈഫൈ"};
     static final String[] BT = {"ब्लूटूथ", "ब्लू टूथ", "bluetooth", "blue tooth", "bluetuth", "ব্লুটুথ", "ப்ளூடூத்", "బ్లూటూత్", "ਬਲੂਟੁੱਥ", "બ્લૂટૂથ", "ಬ್ಲೂಟೂತ್", "ബ്ലൂടൂത്ത്"};
     static final String[] BRIGHT = {"ब्राइटनेस", "brightness", "brightnes", "ब्राइटनेस", "चमक", "chamak", "रोशनी", "roshni", "स्क्रीन लाइट",
             "screen light", "display", "डिस्प्ले", "ব্রাইটনেস", "பிரைட்னஸ்", "బ్రైట్‌నెస్", "ਬ੍ਰਾਈਟਨੈੱਸ"};
@@ -782,6 +782,9 @@ final class CommandParser {
             "send", "set", "start", "show", "dial", "कॉल", "फोन", "phone", "message", "मैसेज", "whatsapp", "app", "ऐप", "kijiye", "कीजिए"};
 
     /** True when the text sounds like a phone command (used to nudge the AI to answer with an action tag). */
+    /** v5.0: a question ("कैसे / क्यों / what"), not an order. */
+    static boolean isQuestionLike(String t) { return has(t, STRONG_Q); }
+
     static boolean looksLikeCommand(String raw) { return has(norm(raw), CMD_HINT); }
 
     // ---------------------------------------------------------------- case restore

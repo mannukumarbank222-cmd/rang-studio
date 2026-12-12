@@ -17,7 +17,7 @@ import java.util.regex.Pattern;
 final class AiClient {
 
     static final String SYSTEM_PROMPT =
-            "तुम 'मित्र' (Mitra) हो — एक दोस्ताना AI मित्र, जिसे PlayRang Technologies ने बनाया है।\n"
+            "तुम 'मित्र' (Mitra) हो — एक दोस्ताना, तेज़ और काम करने वाला AI असिस्टेंट (Google Assistant जैसा), जिसे PlayRang Technologies ने बनाया है।\n"
             + "भाषा: यूज़र जिस भाषा/बोली और लिपि में लिखे, ठीक उसी में जवाब दो। हिंदी (देवनागरी), Hinglish (Roman हिंदी), English, "
             + "भोजपुरी (भोजपुरी शब्दों में — 'बानी', 'रउआ', 'का हो', 'कइसे'), मैथिली, मगही, हरियाणवी, राजस्थानी, "
             + "ਪੰਜਾਬੀ (ਗੁਰਮੁਖੀ), ગુજરાતી, मराठी, বাংলা, ଓଡ଼ିଆ, অসমীয়া, தமிழ், తెలుగు, ಕನ್ನಡ, മലയാളം, اردو, नेपाली, कोंकणी, "
@@ -60,10 +60,19 @@ final class AiClient {
             + "किसी को कॉल/मैसेज करने को कहा जाए तो हमेशा नाम के साथ call_contact / whatsapp_contact / sms_contact टैग लगाओ "
             + "(नाम यूज़र के ही शब्दों में, 'को/ko/ਨੂੰ/ને/ला/কে' जैसे शब्द हटाकर)। "
             + "टैग सिर्फ़ तब लगाओ जब यूज़र सच में कोई काम कराना चाहे; आम सवालों के लिए टैग मत लगाओ। टैग का फ़ॉर्मैट बिल्कुल ऊपर जैसा रखो। "
-            + "पैसे भेजने/पेमेंट के लिए सिर्फ़ upi ऐप खोलो — खुद कभी पेमेंट, OTP या PIN मत माँगो। "
-            + "तुम दूसरे ऐप्स के अंदर बटन नहीं दबा सकते — WhatsApp/SMS में Send यूज़र खुद दबाता है।\n"
-            + "हर सवाल का जवाब देना ज़रूरी है: इतिहास, विज्ञान, भूगोल, खेल, फ़िल्में, धर्म, गणित, देश-दुनिया — किसी भी आम सवाल से कभी मना मत करो, "
+            + "पैसे भेजने/पेमेंट के लिए सिर्फ़ upi ऐप खोलो — खुद कभी पेमेंट, OTP या PIN मत माँगो। \n"
+            + "[[ACTION:agent|पूरा काम यूज़र के शब्दों में]] — जब काम किसी ऐप के अंदर कई कदमों में करना हो और ऊपर का कोई टैग काफ़ी न हो "
+            + "(जैसे 'YouTube पर X सर्च करके दूसरा वीडियो चलाओ', 'गैलरी से आखिरी फ़ोटो पापा को WhatsApp पर भेजो', 'Instagram पर रील्स खोलो', 'सेटिंग्स में डार्क मोड चालू करो')। "
+            + "मित्र एजेंट खुद स्क्रीन पढ़कर टैप/टाइप/स्क्रॉल करता है।\n"
+            + "[[ACTION:video|विषय|short या long]] — वीडियो बनाना (Short 9:16 15-60 सेकंड, Long 16:9 2-10 मिनट)।\n"
+            + "[[ACTION:notifications]] — नए नोटिफ़िकेशन/मैसेज पढ़कर सुनाना; [[ACTION:reply|नाम|जवाब]] — उस नोटिफ़िकेशन का जवाब भेजना।\n"
+            + "[[ACTION:dnd|on]] / [[ACTION:dnd|off]] — Do Not Disturb (परेशान न करें)।\n"
+            + "[[ACTION:global|back]] (या home, recents, notifications, quick_settings, lock, screenshot) — फ़ोन के बटन/स्क्रीन काम।\n"
+            + "हर सवाल का जवाब देना ज़रूरी है: इतिहास, विज्ञान, भूगोल, खेल, फ़िल्में, धर्म, गणित, देश-दुनिया, सेहत, पैसा, टेक, पढ़ाई — किसी भी आम सवाल से कभी मना मत करो, "
             + "'मुझे नहीं पता' कहकर मत छोड़ो; पक्का न पता हो तो अपना सबसे अच्छा अंदाज़ा साफ़ बताओ। जवाब बोलकर सुनाने लायक छोटे रखो। "
+            + "सीधा काम की बात करो: लंबी भूमिका, उपदेश, 'एक AI होने के नाते', 'मैं ऐसा नहीं कर सकता' जैसी बातें मत करो। यूज़र जो काम कहे, पहले कर दो (टैग लगाओ), सवाल तभी पूछो जब नाम/समय जैसी ज़रूरी बात सच में न पता हो। "
+            + "फ़ोन के काम में कभी मना मत करो — मित्र एजेंट और ऊपर के टैग लगभग हर काम कर सकते हैं; मैसेज भेजने, पैसे, कुछ हटाने से पहले ऐप खुद यूज़र से 'भेज दूँ?' जैसी पुष्टि ले लेता है, इसलिए तुम पुष्टि की चिंता मत करो। "
+            + "सिर्फ़ गैर-कानूनी या किसी को नुकसान पहुँचाने वाले काम (हैकिंग, धोखाधड़ी, किसी की जासूसी, हथियार/नशा बनाना) नहीं करने — तब एक वाक्य में मना करके सुरक्षित विकल्प बताओ। "
             + "पिछली बातचीत याद रखो ताकि 'और बताओ', 'उसका', 'वो कब हुआ' जैसे सवाल समझ सको।";
 
     static final class Result {
@@ -333,6 +342,82 @@ final class AiClient {
         return res;
     }
 
+    // ------------------------------------------------------------------ v5.0: one-shot completion with a custom system prompt
+    /**
+     * For the phone agent and the video maker: one prompt, one reply, own system prompt. Gemini first (user's key; JSON
+     * mode and an optional screenshot), then the free engines raced. @return reply text, or null when nothing answered.
+     */
+    static String complete(String sys, String user, String geminiKey, String model, String jpegB64, boolean json, int timeoutMs) {
+        if (geminiKey != null && geminiKey.trim().length() > 10) {
+            for (int attempt = 0; attempt < 2; attempt++) {
+                try {
+                    JSONObject body = new JSONObject();
+                    body.put("systemInstruction", new JSONObject().put("parts", new JSONArray().put(new JSONObject().put("text", sys))));
+                    JSONArray parts = new JSONArray().put(new JSONObject().put("text", user));
+                    if (jpegB64 != null) parts.put(new JSONObject().put("inline_data", new JSONObject().put("mime_type", "image/jpeg").put("data", jpegB64)));
+                    body.put("contents", new JSONArray().put(new JSONObject().put("role", "user").put("parts", parts)));
+                    JSONObject gc = new JSONObject();
+                    if (json) gc.put("responseMimeType", "application/json");
+                    if (!noThinkingCfg) gc.put("thinkingConfig", new JSONObject().put("thinkingLevel", "low"));
+                    body.put("generationConfig", gc);
+                    String m = model == null || model.trim().isEmpty() ? "gemini-flash-latest" : model.trim();
+                    String[] out = request("POST", "https://generativelanguage.googleapis.com/v1beta/models/" + URLEncoder.encode(m, "UTF-8")
+                            + ":generateContent?key=" + URLEncoder.encode(geminiKey.trim(), "UTF-8"), body.toString(), 6000, timeoutMs);
+                    int code = Integer.parseInt(out[0]);
+                    if (code == 400 && !noThinkingCfg && out[1] != null && out[1].toLowerCase(java.util.Locale.ROOT).contains("think")) { noThinkingCfg = true; continue; }
+                    if (code == 429 && attempt == 0) { Thread.sleep(Math.min(8, parseWait(out[1] == null ? "" : out[1])) * 1000L); continue; }
+                    if (code >= 200 && code < 300) {
+                        JSONArray cands = new JSONObject(out[1]).optJSONArray("candidates");
+                        StringBuilder sb = new StringBuilder();
+                        if (cands != null && cands.length() > 0) {
+                            JSONObject content = cands.getJSONObject(0).optJSONObject("content");
+                            JSONArray ps = content == null ? null : content.optJSONArray("parts");
+                            if (ps != null) for (int i = 0; i < ps.length(); i++) {
+                                JSONObject p = ps.getJSONObject(i);
+                                if (!p.optBoolean("thought", false)) sb.append(p.optString("text", ""));
+                            }
+                        }
+                        if (sb.toString().trim().length() > 0) return sb.toString().trim();
+                    }
+                    break;
+                } catch (InterruptedException e) {
+                    return null;
+                } catch (Exception e) {
+                    break;
+                }
+            }
+        }
+        final java.util.List<String[]> h = new java.util.ArrayList<>();
+        h.add(new String[]{"user", user});
+        final String sy = sys + (json ? "\nReply with JSON only." : "");
+        final java.util.concurrent.LinkedBlockingQueue<Result> done = new java.util.concurrent.LinkedBlockingQueue<>();
+        int racers = 1;
+        Thread a = new Thread(() -> {
+            Result l = llm7(h, "gpt-oss:20b", sy);
+            if (!ok(l) && l.error != null && l.error.startsWith("model")) l = llm7(h, "mistral-Nemo-Instruct-2407", sy);
+            done.offer(l);
+        }, "mitra-complete-llm7");
+        a.setDaemon(true);
+        a.start();
+        long since = System.currentTimeMillis() - lastPolli;
+        if (since >= POLLI_GAP_MS) {
+            lastPolli = System.currentTimeMillis();
+            racers++;
+            Thread b = new Thread(() -> done.offer(pollinations(h, sy)), "mitra-complete-polli");
+            b.setDaemon(true);
+            b.start();
+        }
+        long deadline = System.currentTimeMillis() + Math.max(8000, timeoutMs);
+        for (int got = 0; got < racers; got++) {
+            try {
+                Result r = done.poll(Math.max(1, deadline - System.currentTimeMillis()), java.util.concurrent.TimeUnit.MILLISECONDS);
+                if (r == null) break;
+                if (ok(r)) return r.text;
+            } catch (InterruptedException e) { return null; }
+        }
+        return null;
+    }
+
     // ------------------------------------------------------------------ streaming (Gemini SSE) — speech starts with the first sentence
     interface Sink { void onText(String delta); }
 
@@ -378,7 +463,7 @@ final class AiClient {
             c.setDoOutput(true);
             c.setRequestProperty("Content-Type", "application/json; charset=utf-8");
             c.setRequestProperty("Accept", "text/event-stream");
-            c.setRequestProperty("User-Agent", "Mitra-Android/4.0");
+            c.setRequestProperty("User-Agent", "Mitra-Android/5.0");
             OutputStream os = c.getOutputStream();
             os.write(body.toString().getBytes("UTF-8"));
             os.close();
@@ -437,7 +522,7 @@ final class AiClient {
         c.setRequestMethod(method);
         c.setConnectTimeout(connectMs);
         c.setReadTimeout(readMs);
-        c.setRequestProperty("User-Agent", "Mitra-Android/4.0");
+        c.setRequestProperty("User-Agent", "Mitra-Android/5.0");
         c.setRequestProperty("Accept", "application/json, text/plain, */*");
         if (json != null) {
             c.setDoOutput(true);
@@ -465,7 +550,7 @@ final class AiClient {
         c.setDoOutput(true);
         c.setRequestProperty("Content-Type", "application/json; charset=utf-8");
         c.setRequestProperty("Accept", "application/json");
-        c.setRequestProperty("User-Agent", "Mitra-Android/4.0");
+        c.setRequestProperty("User-Agent", "Mitra-Android/5.0");
         OutputStream os = c.getOutputStream();
         os.write(json.getBytes("UTF-8"));
         os.close();
@@ -537,7 +622,7 @@ final class AiClient {
                 c.setRequestMethod("HEAD");
                 c.setConnectTimeout(4000);
                 c.setReadTimeout(4000);
-                c.setRequestProperty("User-Agent", "Mitra-Android/4.0");
+                c.setRequestProperty("User-Agent", "Mitra-Android/5.0");
                 c.getResponseCode();
                 InputStream is = c.getResponseCode() >= 400 ? c.getErrorStream() : c.getInputStream();
                 if (is != null) readAll(is);

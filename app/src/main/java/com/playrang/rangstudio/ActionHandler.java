@@ -106,8 +106,15 @@ final class ActionHandler {
     // ---------------------------------------------------------------- entry points
     /** @return true when the command was understood and handled on the device */
     boolean tryLocal(String raw) {
+        // v5.0: "बस" while the phone agent works stops it
+        if (Agent.isRunning() && Convo.isStop(raw)) { Agent.stopAll("ठीक है, रोक दिया।"); return true; }
+        CommandParser.Cmd pre = Router.before(raw);
+        if (pre != null) { execute(pre.type, pre.a, pre.b); return true; }
         List<CommandParser.Cmd> cs = CommandParser.parseAll(raw);
-        if (cs.isEmpty()) return false;
+        if (cs.isEmpty()) {
+            if (Router.agentGoal(raw) && Agent.enabled()) { execute("agent", raw, ""); return true; }
+            return false;
+        }
         if (cs.size() == 1) { CommandParser.Cmd c = cs.get(0); execute(c.type, c.a, c.b); return true; }
         runSteps(cs);
         return true;
@@ -226,6 +233,10 @@ final class ActionHandler {
             }
             int o = CommandParser.ordinal(raw);
             if (o == -2) o = ops.size() - 1;
+            if (o < 0 && yesNoQuestion && ops.size() == 2) {
+                int yn = AgentPlan.yesNo(raw);
+                if (yn == 1) o = 0; else if (yn == -1) o = 1;
+            }
             if (o < 0 && ops.size() == 1 && has(norm(raw), YES) && norm(raw).split(" ").length <= 3) o = 0;
             if (o < 0) {
                 // a name from the list?
@@ -268,6 +279,7 @@ final class ActionHandler {
     }
 
     private void ask(String question, List<Option> ops, String kind, String text) {
+        if (!"yesno".equals(kind)) yesNoQuestion = false;
         options = ops;
         optKind = kind;
         optText = text;
@@ -327,8 +339,14 @@ final class ActionHandler {
             switch (type) {
                 case "date": host.botSay(LocalInfo.dateReply()); break;
                 case "time": host.botSay(LocalInfo.timeReply()); break;
-                case "youtube": case "play": playYoutube(a.isEmpty() ? "भजन" : a); break;
-                case "yt_search": ytSearch(a); break;
+                case "youtube": case "play": playYoutube(a.isEmpty() ? "भजन" : Router.cleanQuery(a)); break;
+                case "yt_search": ytSearch(Router.cleanQuery(a)); break;
+                case "agent": agent(a); break;
+                case "video": video(a, b); break;
+                case "notifications": readNotifications(); break;
+                case "reply": replyNotification(a, b); break;
+                case "dnd": dnd(!"off".equals(a)); break;
+                case "global": global(a); break;
                 case "open_url": case "website": case "url": {
                     if (a.isEmpty()) break;
                     String u = a.startsWith("http") ? a : "https://" + a.replace(" ", "");
@@ -582,9 +600,12 @@ final class ActionHandler {
         String n = ContactsHelper.intl(number);
         String label = who == null ? number : who;
         if (n.isEmpty()) { if (text.isEmpty()) openThing("whatsapp"); else shareTo(text, "com.whatsapp"); return; }
+        boolean auto = !text.isEmpty() && Agent.enabled();
         host.botSay(text.isEmpty() ? label + " की WhatsApp चैट खोल रहा हूँ।"
+                : auto ? "WhatsApp पर " + label + " के लिए संदेश लिख रहा हूँ…"
                 : "WhatsApp पर " + label + " के लिए संदेश तैयार है — भेजने के लिए Send ➤ दबाइए।");
         openWa(n, text);
+        if (auto) Agent.sendAfterOpen(act, label, new String[]{"com.whatsapp"}, null);
     }
 
     private void openWa(String number, String text) {
@@ -603,8 +624,9 @@ final class ActionHandler {
         String n = number == null ? "" : number.replaceAll("[^0-9+]", "");
         Intent i = new Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + n));
         if (text != null && !text.isEmpty()) i.putExtra("sms_body", text);
-        if (!n.isEmpty()) host.botSay((who == null ? n : who) + " के लिए SMS तैयार है — भेजने के लिए Send दबाइए।");
-        start(i, "मैसेज ऐप नहीं मिला।");
+        boolean auto = !n.isEmpty() && text != null && !text.isEmpty() && Agent.enabled();
+        if (!n.isEmpty()) host.botSay((who == null ? n : who) + (auto ? " के लिए SMS लिख रहा हूँ…" : " के लिए SMS तैयार है — भेजने के लिए Send दबाइए।"));
+        if (start(i, "मैसेज ऐप नहीं मिला।") && auto) Agent.sendAfterOpen(act, who == null ? n : who, null, null);
     }
 
     // ---------------------------------------------------------------- runtime permissions
@@ -1041,7 +1063,8 @@ final class ActionHandler {
         switch (page == null ? "" : page) {
             case "wifi":
                 say = "Wi-Fi की सेटिंग खोल रहा हूँ — वहाँ " + onOff(dir) + " कर लीजिए।";
-                if (Build.VERSION.SDK_INT >= 29 && start(new Intent(Settings.Panel.ACTION_WIFI), null)) { host.botSay(say); return; }
+                if (Build.VERSION.SDK_INT >= 29 && !(Agent.enabled() && ("on".equals(dir) || "off".equals(dir)))
+                        && start(new Intent(Settings.Panel.ACTION_WIFI), null)) { host.botSay(say); return; }
                 act1 = Settings.ACTION_WIFI_SETTINGS; break;
             case "bluetooth": say = "ब्लूटूथ की सेटिंग खोल रहा हूँ — वहाँ " + onOff(dir) + " कर लीजिए।"; act1 = Settings.ACTION_BLUETOOTH_SETTINGS; break;
             case "display": say = "स्क्रीन की चमक (Brightness) की सेटिंग खोल रहा हूँ" + ("up".equals(dir) ? " — स्लाइडर दाईं ओर खिसकाइए।" : "down".equals(dir) ? " — स्लाइडर बाईं ओर खिसकाइए।" : "।") + " ऊपर से नीचे स्वाइप करके भी बदल सकते हैं।";
@@ -1065,13 +1088,139 @@ final class ActionHandler {
             case "mitra": host.botSay("मित्र की सेटिंग्स खोल रहा हूँ।"); start(new Intent(act, SettingsActivity.class), null); return;
             default: say = "सेटिंग्स खोल रहा हूँ।"; act1 = Settings.ACTION_SETTINGS;
         }
-        host.botSay(say);
+        boolean toggle = ("on".equals(dir) || "off".equals(dir)) && Agent.enabled()
+                && ("wifi".equals(page) || "bluetooth".equals(page) || "hotspot".equals(page) || "airplane".equals(page) || "location".equals(page));
+        host.botSay(toggle ? onOffNow(page, dir) : say);
         Intent i = new Intent(act1);
         if ("notifications".equals(page) && Build.VERSION.SDK_INT >= 26) i.putExtra(Settings.EXTRA_APP_PACKAGE, act.getPackageName());
         if (!start(i, null)) start(new Intent(Settings.ACTION_SETTINGS), "सेटिंग्स नहीं खुल पाईं।");
+        else if (toggle) Agent.toggleAfterOpen(act, page, "on".equals(dir), null);
+    }
+
+    private static String onOffNow(String page, String dir) {
+        String n = "wifi".equals(page) ? "Wi-Fi" : "bluetooth".equals(page) ? "ब्लूटूथ" : "hotspot".equals(page) ? "हॉटस्पॉट"
+                : "airplane".equals(page) ? "फ़्लाइट मोड" : "लोकेशन";
+        return n + ("off".equals(dir) ? " बंद" : " चालू") + " कर रहा हूँ…";
     }
 
     private static String onOff(String dir) { return "off".equals(dir) ? "बंद" : "on".equals(dir) ? "चालू" : "चालू/बंद"; }
+
+    // ---------------------------------------------------------------- v5.0: agent, video, notifications, DND, phone buttons
+    /** A job inside other apps: the phone agent does it (asks first to turn the agent on). */
+    void agent(final String goal) {
+        if (goal == null || goal.trim().isEmpty()) { host.botSay("क्या करना है, बताइए।"); return; }
+        if (!Agent.enabled()) {
+            List<Option> ops = new ArrayList<>();
+            ops.add(new Option("🤖 मित्र एजेंट चालू करें", null, () -> start(new Intent(act, AgentSetupActivity.class), null)));
+            ops.add(new Option("रहने दें", null, () -> host.botSay("ठीक है। जब चाहें सेटिंग्स › मित्र एजेंट से चालू कर लीजिए।")));
+            ask("यह काम दूसरे ऐप के अंदर जाकर करना है। इसके लिए एक बार ‘मित्र एजेंट’ चालू करना होगा — चालू करूँ?", ops, "agent", "");
+            return;
+        }
+        host.botSay("ठीक है, कर रहा हूँ — ऊपर हर कदम दिखेगा। रोकना हो तो ऊपर ■ रोकें दबाइए।");
+        lastLaunch = "app";
+        main.postDelayed(() -> Agent.start(act, goal, null), 900);
+    }
+
+    void video(String topic, String fmt) {
+        Intent i = new Intent(act, VideoMakerActivity.class);
+        if (topic != null && !topic.trim().isEmpty()) i.putExtra(VideoMakerActivity.EXTRA_TOPIC, topic.trim());
+        if (fmt != null && !fmt.isEmpty()) i.putExtra(VideoMakerActivity.EXTRA_FORMAT, fmt);
+        host.botSay(topic == null || topic.trim().isEmpty() ? "वीडियो मेकर खोल रहा हूँ — विषय बताइए, Short या Long चुनिए।"
+                : "“" + topic.trim() + "” पर वीडियो बनाने की स्क्रीन खोल रहा हूँ 🎬");
+        start(i, null);
+    }
+
+    void readNotifications() {
+        if (!NotifService.allowed(act)) {
+            List<Option> ops = new ArrayList<>();
+            ops.add(new Option("🔔 नोटिफ़िकेशन पढ़ने की अनुमति दें", null, () -> start(new Intent(act, AgentSetupActivity.class).putExtra("section", "notif"), null)));
+            ops.add(new Option("रहने दें", null, () -> host.botSay("ठीक है।")));
+            ask("मैसेज पढ़कर सुनाने के लिए मित्र को नोटिफ़िकेशन पढ़ने की अनुमति चाहिए (वैकल्पिक, कभी भी बंद कर सकते हैं)। दूँ?", ops, "notif", "");
+            return;
+        }
+        List<NotifService.Item> items = NotifService.recent(8);
+        host.botSay(NotifService.summary(items));
+    }
+
+    void replyNotification(final String who, final String text) {
+        if (!NotifService.allowed(act)) { readNotifications(); return; }
+        if (who == null || who.trim().isEmpty()) { host.botSay("किसे जवाब दूँ? जैसे बोलिए: “पापा को जवाब दो कि मैं आ रहा हूँ”।"); return; }
+        if (text == null || text.trim().isEmpty()) { host.botSay(who + " को क्या जवाब भेजूँ?"); return; }
+        final NotifService.Item it = NotifService.findReplyable(who);
+        if (it == null) {
+            host.botSay(who + " का कोई नया मैसेज नहीं मिला जिसका जवाब यहीं से दे सकूँ। WhatsApp पर भेज दूँ? बोलिए: “" + who + " को WhatsApp करो कि " + text + "”।");
+            return;
+        }
+        List<Option> ops = new ArrayList<>();
+        ops.add(new Option("✅ हाँ, भेजो", null, () -> host.botSay(NotifService.reply(act, it, text) ? "भेज दिया ✅" : "जवाब नहीं भेज पाया — ऐप खोलकर भेज दीजिए।")));
+        ops.add(new Option("❌ नहीं", null, () -> host.botSay("ठीक है, नहीं भेजा।")));
+        askYesNo(it.title + " (" + it.app + ") को “" + text + "” भेज दूँ?", ops);
+    }
+
+    void dnd(boolean on) {
+        android.app.NotificationManager nm = (android.app.NotificationManager) act.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm == null || Build.VERSION.SDK_INT < 23) { host.botSay("इस फ़ोन में यह नहीं हो पाया।"); return; }
+        if (!nm.isNotificationPolicyAccessGranted()) {
+            host.botSay("‘परेशान न करें’ बदलने के लिए एक बार अनुमति चाहिए — अगली स्क्रीन में ‘मित्र’ को चालू कीजिए, फिर दोबारा बोलिए।");
+            start(new Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS), "सेटिंग नहीं खुल पाई।");
+            return;
+        }
+        try {
+            nm.setInterruptionFilter(on ? android.app.NotificationManager.INTERRUPTION_FILTER_PRIORITY : android.app.NotificationManager.INTERRUPTION_FILTER_ALL);
+            host.botSay(on ? "‘परेशान न करें’ (DND) चालू कर दिया 🔕" : "‘परेशान न करें’ बंद कर दिया 🔔");
+        } catch (Exception e) { host.botSay("DND नहीं बदल पाया।"); }
+    }
+
+    void global(String what) {
+        if ("lock".equals(what) || "screenshot".equals(what) || "back".equals(what) || "home".equals(what) || "recents".equals(what)
+                || "notifications".equals(what) || "quick_settings".equals(what)) {
+            AgentService s = AgentService.get();
+            if (s == null) {
+                if ("home".equals(what)) { start(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), null); return; }
+                agent("phone button: " + what); // explains + offers to turn the agent on
+                return;
+            }
+            lastLaunch = "app";
+            host.botSay("lock".equals(what) ? "फ़ोन लॉक कर रहा हूँ 🔒" : "screenshot".equals(what) ? "स्क्रीनशॉट ले रहा हूँ 📸" : "ठीक है।");
+            final String w = what;
+            if ("screenshot".equals(w) || "lock".equals(w)) act.moveTaskToBack(true); // capture / lock what was on screen, not Mitra
+            main.postDelayed(() -> { if (!s.global(w)) host.botSay("यह इस फ़ोन (Android " + Build.VERSION.RELEASE + ") पर नहीं हो पाया।"); }, 1200);
+        }
+    }
+
+    private void askYesNo(String q, List<Option> ops) {
+        yesNoQuestion = true;
+        ask(q, ops, "yesno", "");
+    }
+
+    private boolean yesNoQuestion;
+
+    /** Launch intent for an app by (spoken) name — used by the phone agent. */
+    static Intent appIntent(Context c, String name) {
+        if (name == null || name.trim().isEmpty()) return null;
+        if (name.contains(".") && !name.contains(" ")) {
+            Intent li = c.getPackageManager().getLaunchIntentForPackage(name.trim());
+            if (li != null) return li;
+        }
+        String target = canonicalApp(name);
+        if ("settings".equals(target)) return new Intent(Settings.ACTION_SETTINGS);
+        if ("camera".equals(target)) return new Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA);
+        if ("clock".equals(target)) return new Intent(AlarmClock.ACTION_SHOW_ALARMS);
+        if ("phone".equals(target)) return new Intent(Intent.ACTION_DIAL);
+        PackageManager pm = c.getPackageManager();
+        String[] pkgs = PKG.get(target);
+        if (pkgs != null) for (String pk : pkgs) { Intent li = pm.getLaunchIntentForPackage(pk); if (li != null) return li; }
+        String cat = CATEGORY.get(target);
+        if (cat != null) {
+            Intent ci = Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, cat);
+            if (!pm.queryIntentActivities(ci, 0).isEmpty()) return ci;
+        }
+        List<AppMatcher.App> apps = launcherApps(c);
+        int bi = AppMatcher.best(target.isEmpty() ? name : target, apps);
+        if (bi < 0) bi = AppMatcher.best(name, apps);
+        if (bi < 0) return null;
+        return pm.getLaunchIntentForPackage(apps.get(bi).pkg);
+    }
 
     // ---- UPI apps: open only (Mitra never makes payments)
     private static final String[][] UPI_APPS = {{"com.phonepe.app", "PhonePe"}, {"com.google.android.apps.nbu.paisa.user", "Google Pay"},

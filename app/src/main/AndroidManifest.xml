@@ -17,6 +17,10 @@
   <!-- Optional, user-enabled in Settings › हमेशा सुनें › सेटअप: lets the wake word open the voice screen from the background / lock screen -->
   <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
   <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT"/>
+  <!-- v5.0, optional: "DND चालू करो" (the user grants Do-Not-Disturb access in Android settings first) -->
+  <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY"/>
+  <!-- v5.0 video maker: only on Android 9 and older, to save the finished video in Movies/Mitra -->
+  <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28"/>
   <uses-feature android:name="android.hardware.telephony" android:required="false"/>
   <uses-feature android:name="android.hardware.microphone" android:required="false"/>
   <uses-feature android:name="android.hardware.camera" android:required="false"/>
@@ -59,6 +63,12 @@
     <package android:name="com.dreamplug.androidapp"/>
     <package android:name="com.myairtelapp"/>
     <package android:name="com.google.android.apps.maps"/>
+    <package android:name="com.google.android.tts"/>
+    <package android:name="com.google.android.googlequicksearchbox"/>
+    <intent><action android:name="android.intent.action.SEND"/><data android:mimeType="video/*"/></intent>
+    <intent><action android:name="android.intent.action.VIEW"/><data android:mimeType="video/*"/></intent>
+    <intent><action android:name="android.speech.tts.engine.INSTALL_TTS_DATA"/></intent>
+    <intent><action android:name="android.intent.action.VIEW"/><data android:scheme="market"/></intent>
   </queries>
   <application android:label="@string/app_name" android:icon="@mipmap/ic_launcher"
       android:roundIcon="@mipmap/ic_launcher_round" android:allowBackup="false"
@@ -79,7 +89,47 @@
         android:theme="@style/MitraLive" android:launchMode="singleTask" android:taskAffinity="com.playrang.rangstudio.live"
         android:excludeFromRecents="true" android:showWhenLocked="true" android:turnScreenOn="true" android:screenOrientation="portrait"
         android:configChanges="orientation|screenSize|keyboardHidden|screenLayout"/>
+    <activity android:name=".AgentSetupActivity" android:exported="false" android:label="मित्र को और ताक़त दें"/>
+    <activity android:name=".VideoMakerActivity" android:exported="false" android:label="वीडियो बनाओ"
+        android:windowSoftInputMode="adjustResize|stateHidden" android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden|screenLayout"/>
+    <!-- v5.0: system "assist" / "voice command" entry → Mitra's assistant sheet (never takes a command from the caller) -->
+    <activity android:name=".AssistTrampoline" android:exported="true" android:label="@string/assist_label"
+        android:theme="@android:style/Theme.Translucent.NoTitleBar" android:excludeFromRecents="true" android:noHistory="true">
+      <intent-filter>
+        <action android:name="android.intent.action.ASSIST"/>
+        <category android:name="android.intent.category.DEFAULT"/>
+      </intent-filter>
+      <intent-filter>
+        <action android:name="android.intent.action.VOICE_COMMAND"/>
+        <category android:name="android.intent.category.DEFAULT"/>
+      </intent-filter>
+    </activity>
     <service android:name=".WakeService" android:exported="false" android:foregroundServiceType="microphone"/>
+    <!-- v5.0 optional "मित्र एजेंट" (accessibility): OFF until the user turns it on after the in-app disclosure -->
+    <service android:name=".AgentService" android:label="@string/agent_label" android:exported="true"
+        android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+      <intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>
+      <meta-data android:name="android.accessibilityservice" android:resource="@xml/agent_service"/>
+    </service>
+    <!-- v5.0 optional notification reader: OFF until the user grants notification access -->
+    <service android:name=".NotifService" android:label="@string/app_name" android:exported="true"
+        android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+      <intent-filter><action android:name="android.service.notification.NotificationListenerService"/></intent-filter>
+    </service>
+    <!-- v5.0: selectable as the phone's default digital assistant -->
+    <service android:name=".MitraAssistService" android:label="@string/assist_label" android:exported="true"
+        android:permission="android.permission.BIND_VOICE_INTERACTION">
+      <meta-data android:name="android.voice_interaction" android:resource="@xml/mitra_interaction"/>
+      <intent-filter><action android:name="android.service.voice.VoiceInteractionService"/></intent-filter>
+    </service>
+    <service android:name=".MitraSessionService" android:exported="true" android:permission="android.permission.BIND_VOICE_INTERACTION"/>
+    <service android:name=".MitraRecognitionService" android:label="@string/assist_label" android:exported="true">
+      <intent-filter>
+        <action android:name="android.speech.RecognitionService"/>
+        <category android:name="android.intent.category.DEFAULT"/>
+      </intent-filter>
+      <meta-data android:name="android.speech" android:resource="@xml/mitra_recognition"/>
+    </service>
     <receiver android:name=".BootReceiver" android:exported="true">
       <intent-filter>
         <action android:name="android.intent.action.BOOT_COMPLETED"/>

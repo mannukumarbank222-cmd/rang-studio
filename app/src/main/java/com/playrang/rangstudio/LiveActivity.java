@@ -72,13 +72,12 @@ public class LiveActivity extends Activity implements ActionHandler.Host, LiveSe
     // Lite (turn-based) mode
     private TextToSpeech tts;
     private boolean ttsReady, liteMuted, liteBusy, liteListening;
-    private SpeechRecognizer sr;
+    private Ear ear;
+    private boolean failSpoken;
     private String lastUtt;
     private int utter;
     private final ListenBackoff backoff = new ListenBackoff();
-    private SilentMic quiet;
     private final List<String> pendingSpeech = new ArrayList<>();
-    private final SilentMic.EarlyStop early = new SilentMic.EarlyStop();
     private boolean fromWake, userSpoke;
 
     private Lang lang() { return Lang.get(prefs.getString("lang", "auto")); }
@@ -482,8 +481,8 @@ public class LiveActivity extends Activity implements ActionHandler.Host, LiveSe
     }
 
     private void initTts() {
-        tts = new TextToSpeech(this, st -> {
-            if (st != TextToSpeech.SUCCESS) return;
+        TextToSpeech.OnInitListener init = st -> {
+            if (st != TextToSpeech.SUCCESS) { main.post(() -> { if (!live) { reply.setText("फ़ोन का बोलने वाला (TTS) इंजन नहीं चला — Play Store से ‘Speech Services by Google’ अपडेट कीजिए।"); listen(); } }); return; }
             int r = tts.setLanguage(Locale.forLanguageTag(lang().tts));
             if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) tts.setLanguage(new Locale("hi", "IN"));
             tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
@@ -495,7 +494,9 @@ public class LiveActivity extends Activity implements ActionHandler.Host, LiveSe
             List<String> p = new ArrayList<>(pendingSpeech);
             pendingSpeech.clear();
             for (String s : p) say(s);
-        });
+        };
+        // v5.0: Google's engine when installed (has the Hindi voice on most phones)
+        tts = Voice.hasGoogle(this) ? new TextToSpeech(this, init, Voice.GOOGLE_TTS) : new TextToSpeech(this, init);
     }
 
     private static String forSpeech(String text) {
@@ -509,7 +510,7 @@ public class LiveActivity extends Activity implements ActionHandler.Host, LiveSe
         String s = forSpeech(text);
         if (s.isEmpty()) return;
         if (!ttsReady || tts == null) { pendingSpeech.add(s); return; }
-        if (quiet != null && !liteListening) quiet.unmuteNow();
+        if (!liteListening) SilentMic.unmuteAll();
         try {
             int r = tts.setLanguage(Locale.forLanguageTag(Lang.ttsForText(s, lang())));
             if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) tts.setLanguage(new Locale("hi", "IN"));
@@ -530,6 +531,7 @@ public class LiveActivity extends Activity implements ActionHandler.Host, LiveSe
     private void spoke(String id) {
         if (live || destroyed || id == null || !id.equals(lastUtt) || liteBusy) return;
         if (tts != null && tts.isSpeaking()) return;
+        if (failSpoken) { failSpoken = false; orb.setMode(OrbView.IDLE); status.setText("बोलने के लिए orb दबाइए"); return; }
         listen();
     }
 
@@ -586,31 +588,16 @@ public class LiveActivity extends Activity implements ActionHandler.Host, LiveSe
     private void listen() {
         if (live || destroyed || leftForAction || liteMuted || liteBusy) return;
         if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return;
-        try {
-            if (sr == null) {
-                sr = SpeechRecognizer.createSpeechRecognizer(this);
-                sr.setRecognitionListener(new L());
-            }
-            Intent i = SilentMic.intent(Lang.srLocale(lang(), prefs.getString("auto_sr", "hi-IN")), 1);
-            early.reset();
-            liteListening = true;
-            status.setText("सुन रहा हूँ… बोलिए");
-            orb.setMode(OrbView.LISTEN);
-            if (quiet == null) quiet = new SilentMic(this);
-            quiet.mute(tts != null && tts.isSpeaking());
-            sr.startListening(i);
-        } catch (Exception e) {
-            liteListening = false;
-            if (quiet != null) quiet.unmuteNow();
-        }
+        if (ear == null) ear = new Ear(this, new EarCb());
+        liteListening = true;
+        status.setText("सुन रहा हूँ… बोलिए");
+        orb.setMode(OrbView.LISTEN);
+        ear.start(Lang.srLocale(lang(), prefs.getString("auto_sr", "hi-IN")), 12000, true);
     }
 
     private void stopListening() {
-        early.reset();
-        boolean was = liteListening;
         liteListening = false;
-        try { if (sr != null) sr.cancel(); } catch (Exception ignored) { }
-        if (was && quiet != null) quiet.unmuteSoon();
+        if (ear != null) ear.cancel();
     }
 
     /** Heard nothing: wait 1 s, then 3 s, then stop and wait for an orb tap (no endless restarts / beeps). */
@@ -618,6 +605,7 @@ public class LiveActivity extends Activity implements ActionHandler.Host, LiveSe
         long d = backoff.onEmpty();
         if (d == ListenBackoff.STOP) {
             status.setText("बोलने के लिए orb दबाइए");
+            reply.setText(EarPolicy.message(EarPolicy.R_SILENCE));
             orb.setMode(OrbView.IDLE);
             return;
         }
@@ -625,49 +613,26 @@ public class LiveActivity extends Activity implements ActionHandler.Host, LiveSe
         main.postDelayed(LiveActivity.this::listen, d);
     }
 
-    private class L implements RecognitionListener {
-        public void onReadyForSpeech(Bundle p) { }
-        public void onBeginningOfSpeech() { }
-        public void onRmsChanged(float v) { orb.setLevel(Math.max(0f, (v + 2f) / 12f)); }
-        public void onBufferReceived(byte[] b) { }
-        public void onEndOfSpeech() { }
-        public void onEvent(int t, Bundle p) { }
-        public void onPartialResults(Bundle b) {
-            ArrayList<String> r = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-            if (r != null && !r.isEmpty() && r.get(0).length() > 0) {
-                heard.setText("आप: " + r.get(0));
-                early.onPartial(r.get(0), () -> { if (liteListening && sr != null) try { sr.stopListening(); } catch (Exception ignored) { } });
-            }
-        }
-        public void onError(int error) {
-            boolean was = liteListening;
+    /** v5.0: listening through {@link Ear} — what was heard is never lost and every failure is shown and spoken. */
+    private final class EarCb implements Ear.Cb {
+        public void onListening() { orb.setMode(OrbView.LISTEN); }
+        public void onLevel(float v) { orb.setLevel(v); }
+        public void onPartial(String t) { heard.setText("आप: " + t); }
+        public void onFinal(String t) {
             liteListening = false;
-            if (quiet != null) quiet.unmuteSoon();
-            if (!was || live || destroyed) return;
-            if (SilentMic.retryOnline(error)) { main.postDelayed(LiveActivity.this::listen, 300); return; }
-            if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
-                emptyTry();
-                return;
-            }
-            if (error == SpeechRecognizer.ERROR_NETWORK || error == SpeechRecognizer.ERROR_NETWORK_TIMEOUT) reply.setText("इंटरनेट जाँचिए।");
-            if ((error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY || error == SpeechRecognizer.ERROR_CLIENT) && !backoff.stopped()) {
-                long d = backoff.onEmpty();
-                if (d != ListenBackoff.STOP) { main.postDelayed(LiveActivity.this::listen, d); return; }
-            }
-            status.setText("बोलने के लिए orb दबाइए");
-            orb.setMode(OrbView.IDLE);
-        }
-        public void onResults(Bundle b) {
-            liteListening = false;
-            if (quiet != null) quiet.unmuteSoon();
-            ArrayList<String> r = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-            String t = r == null || r.isEmpty() ? "" : r.get(0).trim();
-            if (t.isEmpty()) { emptyTry(); return; }
+            if (live || destroyed) return;
             backoff.reset();
             String w = WakeWord.split(t);
             if (w != null && w.isEmpty()) { speakThenListen("जी, बोलिए"); return; }
-            if (w != null) t = w;
-            process(t);
+            process(w != null ? w : t);
+        }
+        public void onFail(int reason, String msg) {
+            liteListening = false;
+            if (live || destroyed) return;
+            if (reason == EarPolicy.R_SILENCE) { emptyTry(); return; }
+            reply.setText(msg);
+            failSpoken = true;
+            say(msg);
         }
     }
 
@@ -728,12 +693,11 @@ public class LiveActivity extends Activity implements ActionHandler.Host, LiveSe
     protected void onDestroy() {
         destroyed = true;
         if (fromWake) WakeGuard.GLOBAL.report(userSpoke, System.currentTimeMillis());
-        early.reset();
         actions.dispose();
         main.removeCallbacksAndMessages(null);
-        if (quiet != null) quiet.unmuteNow();
+        SilentMic.unmuteAll();
         if (session != null) { session.stop(); session = null; }
-        if (sr != null) { try { sr.destroy(); } catch (Exception ignored) { } sr = null; }
+        if (ear != null) ear.destroy();
         if (tts != null) { tts.stop(); tts.shutdown(); }
         exec.shutdown();
         WakeService.resume(this, "voice");

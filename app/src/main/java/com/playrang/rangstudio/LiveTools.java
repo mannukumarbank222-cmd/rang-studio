@@ -87,6 +87,19 @@ final class LiveTools {
             case "open_upi_app": return new Act("upi", "", "", true);
             case "navigate": return new Act("navigate", g(args, "place", "destination", "query"), "", true);
             case "share_text": return new Act("share", g(args, "text", "message"), "", true);
+            // v5.0
+            case "phone_agent": return new Act("agent", g(args, "goal", "task", "text"), "", true);
+            case "make_video": {
+                String f = g(args, "format", "length").toLowerCase(java.util.Locale.ROOT);
+                return new Act("video", g(args, "topic", "text", "script"), f.startsWith("l") ? "long" : f.startsWith("s") ? "short" : "", true);
+            }
+            case "read_notifications": return new Act("notifications", "", "", false);
+            case "reply_notification": return new Act("reply", g(args, "name", "contact"), g(args, "message", "text"), false);
+            case "do_not_disturb": {
+                String on = g(args, "on", "state").toLowerCase(java.util.Locale.ROOT);
+                return new Act("dnd", on.equals("false") || on.equals("off") || on.equals("0") ? "off" : "on", "", false);
+            }
+            case "phone_button": return new Act("global", g(args, "button", "action").toLowerCase(java.util.Locale.ROOT), "", true);
             default: return null;
         }
     }
@@ -111,7 +124,7 @@ final class LiveTools {
         a.put(fn("call_contact", "Phone call to a saved contact by name (as the user said it, e.g. 'मम्मी', 'सोनू कुमार') or to a number. "
                 + "The phone searches its contacts itself.", blocking,
                 new String[][]{{"name", "STRING", "Contact name in the user's own words, or a phone number"}}, "name"));
-        a.put(fn("whatsapp_message", "Open WhatsApp with a message ready for a contact (by name) or number; the user taps Send.", blocking,
+        a.put(fn("whatsapp_message", "Send a WhatsApp message to a contact (by name) or number. With Mitra Agent on, Mitra asks \"भेज दूँ?\" and taps Send; otherwise the user taps Send.", blocking,
                 new String[][]{{"name", "STRING", "Contact name or phone number"}, {"message", "STRING", "Message text in the user's words"}}, "name"));
         a.put(fn("whatsapp_call", "Open the WhatsApp chat of a contact so the user can make a WhatsApp voice/video call.", blocking,
                 new String[][]{{"name", "STRING", "Contact name"}}, "name"));
@@ -141,7 +154,7 @@ final class LiveTools {
                 new String[][]{{"direction", "STRING", "One of: up, down, mute, unmute, max"}}, "direction"));
         a.put(fn("phone_ringer", "Put the phone on silent, vibrate or normal ring.", blocking,
                 new String[][]{{"mode", "STRING", "One of: silent, vibrate, normal"}}, "mode"));
-        a.put(fn("open_settings", "Open a phone settings screen (apps cannot switch these themselves; the user flips the switch).", blocking,
+        a.put(fn("open_settings", "Open a phone settings screen; with Mitra Agent on and state on/off, Mitra flips Wi-Fi/Bluetooth/hotspot/airplane/location itself.", blocking,
                 new String[][]{{"page", "STRING", "One of: wifi, bluetooth, display (brightness), location, airplane, data, hotspot, battery, sound, apps, storage, language, notifications, security"},
                         {"state", "STRING", "What the user wants: on, off, up, down (optional)"}}, "page"));
         a.put(fn("set_reminder", "Create a reminder (calendar event with an alert) the user confirms with Save.", blocking,
@@ -152,6 +165,17 @@ final class LiveTools {
         a.put(fn("open_upi_app", "Open the user's UPI payment app (PhonePe / Google Pay / Paytm / BHIM). Never makes a payment itself.", blocking, none));
         a.put(fn("navigate", "Start turn-by-turn navigation to a place in Maps.", blocking,
                 new String[][]{{"place", "STRING", "Destination"}}, "place"));
+        a.put(fn("phone_agent", "Do a multi-step job inside other apps by operating the phone screen (tap/type/scroll), e.g. 'YouTube पर X खोजकर चलाओ', "
+                + "'गैलरी से आखिरी फ़ोटो पापा को WhatsApp पर भेजो', 'सेटिंग्स में डार्क मोड चालू करो'. It asks the user before sending/paying/deleting.", blocking,
+                new String[][]{{"goal", "STRING", "The whole job in the user's own words"}}, "goal"));
+        a.put(fn("make_video", "Make a video on the phone from a topic or script (Short 9:16 up to 60 s, or Long 16:9 2-10 min).", blocking,
+                new String[][]{{"topic", "STRING", "Topic or full script"}, {"format", "STRING", "short or long (optional)"}}, "topic"));
+        a.put(fn("read_notifications", "Read the user's newest notifications/messages aloud.", blocking, none));
+        a.put(fn("reply_notification", "Reply to a message notification from someone (the app asks the user to confirm first).", blocking,
+                new String[][]{{"name", "STRING", "Sender name as in the notification"}, {"message", "STRING", "Reply text"}}, "name", "message"));
+        a.put(fn("do_not_disturb", "Turn Do Not Disturb on or off.", blocking, new String[][]{{"on", "BOOLEAN", "true = on"}}, "on"));
+        a.put(fn("phone_button", "Press a phone button / system action.", blocking,
+                new String[][]{{"button", "STRING", "One of: back, home, recents, notifications, quick_settings, lock, screenshot"}}, "button"));
         return a;
     }
 }

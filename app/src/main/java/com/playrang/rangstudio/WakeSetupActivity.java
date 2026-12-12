@@ -41,6 +41,7 @@ public class WakeSetupActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        Ui.init(this);
         prefs = getSharedPreferences("mitra", MODE_PRIVATE);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -161,7 +162,7 @@ public class WakeSetupActivity extends Activity {
         for (int i = 0; i < opts.size(); i++) {
             boolean sel = i == s;
             opts.get(i).setTextColor(sel ? Color.WHITE : Ui.SAFFRON_DARK);
-            opts.get(i).setBackground(sel ? Ui.round(Ui.SAFFRON, dp(18)) : Ui.stroke(Color.WHITE, Ui.SAFFRON, dp(1), dp(18)));
+            opts.get(i).setBackground(sel ? Ui.round(Ui.SAFFRON, dp(18)) : Ui.stroke(Ui.SURFACE, Ui.SAFFRON, dp(1), dp(18)));
         }
     }
 
@@ -309,7 +310,7 @@ public class WakeSetupActivity extends Activity {
     private LinearLayout card() {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
-        c.setBackground(Ui.round(Color.WHITE, dp(16)));
+        c.setBackground(Ui.round(Ui.SURFACE, dp(16)));
         c.setElevation(dp(1.5f));
         c.setPadding(dp(16), dp(14), dp(16), dp(14));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -330,7 +331,7 @@ public class WakeSetupActivity extends Activity {
 
     private TextView button(String s, Runnable r) {
         TextView t = text(s, 15, Ui.SAFFRON_DARK, true);
-        t.setBackground(Ui.ripple(Ui.stroke(Color.WHITE, Ui.SAFFRON, dp(1), dp(24)), 0x33F26A1B));
+        t.setBackground(Ui.ripple(Ui.stroke(Ui.SURFACE, Ui.SAFFRON, dp(1), dp(24)), 0x33F26A1B));
         t.setPadding(dp(16), dp(8), dp(16), dp(8));
         t.setGravity(Gravity.CENTER_VERTICAL);
         t.setMinHeight(dp(48));
