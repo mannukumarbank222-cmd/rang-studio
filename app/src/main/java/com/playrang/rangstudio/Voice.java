@@ -124,7 +124,13 @@ final class Voice {
     }
 
     private void notice(int kind, String msg) {
-        if (notice != null) try { notice.onNotice(kind, msg); } catch (Throwable ignored) { }
+        if (notice == null) return;
+        if (kind == N_NO_HINDI) { // don't nag: at most once every 3 days
+            android.content.SharedPreferences p = ctx.getSharedPreferences("mitra", Context.MODE_PRIVATE);
+            if (System.currentTimeMillis() - p.getLong("no_hindi_notice_at", 0) < 3L * 24 * 3600 * 1000) return;
+            p.edit().putLong("no_hindi_notice_at", System.currentTimeMillis()).apply();
+        }
+        try { notice.onNotice(kind, msg); } catch (Throwable ignored) { }
     }
 
     /** Intent that opens the engine's "install voice data" screen (for the missing Hindi voice). */

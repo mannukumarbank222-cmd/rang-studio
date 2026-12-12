@@ -34,6 +34,8 @@ public class RouterTest {
         assertEquals("पापा", r.a);
         assertEquals("मैं आ रहा हूँ", r.b);
         assertNull(b("पापा को मैसेज भेजो कि खाना खा लिया"));
+        assertNull(b("पापा को मैसेज करके बताओ कि मैं आ रहा हूँ"));
+        assertNull(b("मेरे सवाल का जवाब दो"));
     }
 
     @Test public void dndAndButtons() {
@@ -50,6 +52,9 @@ public class RouterTest {
         assertEquals("agent", b("सेटिंग्स में डार्क मोड चालू करो").type);
         assertNull(b("टॉर्च जलाओ"));
         assertNull(b("सोनू को कॉल करो"));
+        assertNull(b("सब्सक्राइब का मतलब क्या है"));
+        assertNull(b("वीडियो कैसे बनाते हैं"));
+        assertNull(b("होम स्क्रीन का वॉलपेपर बदलो"));
     }
 
     @Test public void weakAgentGoalsOnlyAfterParser() {

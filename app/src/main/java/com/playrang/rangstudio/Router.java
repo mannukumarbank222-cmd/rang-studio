@@ -41,8 +41,9 @@ final class Router {
     static CommandParser.Cmd before(String raw) {
         String t = CommandParser.norm(raw);
         if (t.isEmpty()) return null;
+        boolean question = CommandParser.isQuestionLike(t);
         // "X पर वीडियो बनाओ" — make a video (never "play on YouTube")
-        if (has(t, VIDEO) && has(t, MAKE)) {
+        if (has(t, VIDEO) && has(t, MAKE) && !question) {
             String fmt = has(t, SHORT_W) ? "short" : has(t, LONG_W) ? "long" : "";
             String topic = CommandParser.strip(t, VIDEO, MAKE, SHORT_W, LONG_W,
                     new String[]{"एक", "ek", "a", "an", "मेरे लिए", "mere liye", "for me", "पर", "par", "pe", "on", "about", "के बारे में", "ke bare me",
@@ -50,10 +51,11 @@ final class Router {
             return new CommandParser.Cmd("video", CommandParser.restore(raw, topic), fmt);
         }
         if (has(t, DND)) return new CommandParser.Cmd("dnd", has(t, OFF) ? "off" : "on", "");
-        for (String s : STRONG_AGENT) if (t.contains(CommandParser.fold(s))) return new CommandParser.Cmd("agent", raw.trim(), "");
+        if (!question) for (String s : STRONG_AGENT) if (t.contains(CommandParser.fold(s))) return new CommandParser.Cmd("agent", raw.trim(), "");
         String g = global(t);
         if (g != null) return new CommandParser.Cmd("global", g, "");
-        if (has(t, REPLY)) {
+        // "पापा को जवाब दो …" (a person) — not "मेरे सवाल का जवाब दो" (answer my question)
+        if (has(t, REPLY) && (has(t, "को", "ko", "reply to") || t.startsWith("reply "))) {
             // "पापा को जवाब दो कि खाना खा लिया"
             String[] parts = t.split(" (?:कि|ki|that) ", 2);
             String head = parts[0];
@@ -66,7 +68,7 @@ final class Router {
             }
             return new CommandParser.Cmd("reply", CommandParser.restore(raw, who), CommandParser.restore(raw, msg));
         }
-        if (has(t, NOTIF) && has(t, READ) || t.contains("किसका मैसेज") || t.contains("kiska message")
+        if (has(t, NOTIF) && has(t, READ) && !has(t, "को", "ko", "कि", "ki", "करके", "karke", "kar ke") || t.contains("किसका मैसेज") || t.contains("kiska message")
                 || t.contains("कोई मैसेज आया") || t.contains("koi message aaya")) {
             if (!has(t, "भेजो", "भेज दो", "bhejo", "bhej do", "send")) return new CommandParser.Cmd("notifications", "", "");
         }
@@ -76,7 +78,7 @@ final class Router {
     /** Phone buttons / screens. */
     static String global(String t) {
         if (has(t, "वापस जाओ", "वापस जाइए", "पीछे जाओ", "back जाओ", "go back", "back karo", "wapas jao", "vapas jao", "peeche jao", "बैक करो")) return "back";
-        if (has(t, "होम पर जाओ", "होम स्क्रीन पर जाओ", "होम स्क्रीन", "go home", "home screen", "home par jao", "home pe jao", "होम जाओ")) return "home";
+        if (has(t, "होम पर जाओ", "होम स्क्रीन पर जाओ", "होम स्क्रीन पे जाओ", "go home", "go to home screen", "home par jao", "home pe jao", "होम जाओ")) return "home";
         if (has(t, "स्क्रीनशॉट", "स्क्रीन शॉट", "screenshot", "screen shot") && !has(t, "भेजो", "bhejo", "send", "भेज")) return "screenshot";
         if (has(t, "फोन लॉक करो", "फ़ोन लॉक करो", "स्क्रीन लॉक करो", "लॉक कर दो", "phone lock karo", "lock karo", "lock the phone", "lock screen", "स्क्रीन बंद करो", "screen band karo")) return "lock";
         if (has(t, "रीसेंट ऐप", "हाल के ऐप", "recent apps", "recents", "recent app")) return "recents";

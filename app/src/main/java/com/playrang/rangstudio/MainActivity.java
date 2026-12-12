@@ -108,6 +108,9 @@ public class MainActivity extends Activity implements ActionHandler.Host {
     /** "हमेशा सुनें" is on but the offline model is missing: say so once per launch instead of silently doing nothing. */
     private void checkWakeModel() {
         if (isFinishing() || !WakeService.enabled(this) || ModelManager.ready(this)) return;
+        long last = prefs.getLong("model_dialog_at", 0);
+        if (System.currentTimeMillis() - last < 24L * 3600 * 1000) return; // at most once a day
+        prefs.edit().putLong("model_dialog_at", System.currentTimeMillis()).apply();
         new android.app.AlertDialog.Builder(this)
                 .setTitle("‘मित्र’ सुनने के लिए मॉडल चाहिए")
                 .setMessage("‘हमेशा सुनें’ चालू है, पर ‘मित्र’ शब्द पहचानने वाला ऑफ़लाइन मॉडल (~44 MB) अभी डाउनलोड नहीं हुआ — इसलिए अभी मित्र ‘मित्र’ बोलने पर नहीं जागेगा। "
