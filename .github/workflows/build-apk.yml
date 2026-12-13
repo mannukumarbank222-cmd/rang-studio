@@ -40,7 +40,7 @@ jobs:
         with: { name: Mitra-APK, path: Mitra.apk }
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: mitra-v5.0-build-${{ github.run_number }}
-          name: Mitra v5.0 (build ${{ github.run_number }})
-          body: "Mitra v5.0 (versionCode 9) — 🎤 सुनना ठीक: बीप/चुप्पी की समस्या सुधारी (हर गलती पर बोलकर बताता है, फ़ोन पर ही आवाज़ पहचान), 🤖 मित्र एजेंट: दूसरे ऐप्स में खुद टैप/टाइप करके काम (वैकल्पिक), ✨ Google Assistant जैसा नया डिज़ाइन + होम बटन दबाकर रखने पर मित्र, 🎬 वीडियो बनाओ (Short/Long, हिंदी आवाज़ + सबटाइटल), 🔔 मैसेज पढ़कर सुनाना और जवाब, DND, डार्क थीम। Signed with the same key, installs as an update over v4.x."
+          tag_name: mitra-v5.1-build-${{ github.run_number }}
+          name: Mitra v5.1 (build ${{ github.run_number }})
+          body: "Mitra v5.1 (versionCode 10) — 🎬 वीडियो में किरदार: कहानी मोड (कथावाचक + किरदारों के संवाद, हर किरदार की अलग आवाज़, सबटाइटल में बोलने वाले का नाम), हर दृश्य में किरदार — AI चित्र (एक जैसे किरदार, अंग्रेज़ी प्रॉम्प्ट, मुफ़्त सीमा का इंतज़ार) या फ़ोन पर बने कार्टून दृश्य (पलक झपकना, बोलते समय होंठ हिलना, चलना), बचा समय और हर चित्र का स्रोत; 💸 \"राजू को ₹500 भेजो\" → \"भेज दूँ?\" → UPI ऐप (PIN आप खुद डालें); 🌐 वेबसाइट पर काम (एजेंट ब्राउज़र में), \"जारी रखो\"; चैट बबल चौड़ाई ठीक। Same signing key, installs as an update over v5.0."
           files: Mitra.apk

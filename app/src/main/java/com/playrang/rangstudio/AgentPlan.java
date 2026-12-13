@@ -54,9 +54,9 @@ final class AgentPlan {
 
     /** The AI's next step. */
     static final class Step {
-        String action = "";   // tap, long_press, type, enter, scroll, back, home, open_app, wait, done, fail, tap_xy
+        String action = "";   // tap, long_press, type, enter, scroll, back, home, open_app, open_url, wait, done, fail, tap_xy
         int id = -1;
-        String text = "", dir = "down", app = "", say = "";
+        String text = "", dir = "down", app = "", say = "", url = "";
         int x = -1, y = -1;    // tap_xy: 0..1000 of the screen
         boolean valid() { return !action.isEmpty(); }
         @Override public String toString() { return action + (id >= 0 ? " #" + id : "") + (text.isEmpty() ? "" : " \"" + text + "\""); }
@@ -69,24 +69,37 @@ final class AgentPlan {
             + "Reply with ONE JSON object only, no other text:\n"
             + "{\"action\":\"tap\",\"id\":12,\"say\":\"...\"}\n"
             + "actions: tap(id) | long_press(id) | type(id,text) - types into an Input (replaces its text) | enter - presses the keyboard's enter/search |\n"
-            + "scroll(dir: down/up/left/right) | back | home | open_app(app: app name) | wait - screen still loading |\n"
+            + "scroll(dir: down/up/left/right) | back | home | open_app(app: app name) | open_url(url: https://… opens it in the browser) | wait - screen still loading |\n"
             + "tap_xy(x,y in 0-1000 of the screen; only when there is a screenshot and no matching element) |\n"
             + "done(say: short Hindi summary of what you did) | fail(say: short Hindi reason).\n"
             + "\"say\" is a very short Hindi phrase of what you are doing (shown to the user).\n"
-            + "Rules: Prefer element ids. To start, open_app the right app if it is not already open. Use the app's search box to find things. "
+            + "Rules: Prefer element ids. To start, open_app the right app if it is not already open; for a website use open_url (or the browser's address bar). "
+            + "Use the app's or site's search box to find things. Elements marked @top / @bottom are toolbars / bottom bars. "
+            + "When a screenshot is attached, use it to understand pictures, icons and web pages; tap_xy only when no element matches. "
+            + "Never tap digits on a UPI PIN / password keypad: answer fail and ask the user to enter it. "
             + "Do not repeat a step that did not change the screen more than twice; try another way (scroll, back, another element). "
             + "When the goal is fully reached, answer done. Never type passwords, PINs, OTPs or card numbers — answer fail and ask the user to do that part. "
             + "Sending a message, posting, paying, buying, deleting: just tap the button; the app asks the user to confirm before it happens. "
             + "Write message text exactly as the user asked (their language and words).";
 
-    /** Screen as compact text for the AI. */
+    /**
+     * Screen as compact text for the AI: reading order, one line per useful element, duplicates and empty decorations
+     * dropped, toolbars marked @top / @bottom, long texts cut, and a note when the page is mostly a web view / picture.
+     */
     static String describe(String pkg, List<Node> nodes, int maxChars) {
         StringBuilder sb = new StringBuilder();
         sb.append("App: ").append(pkg == null ? "?" : pkg).append('\n');
+        int screenH = 0;
+        for (Node x : nodes) screenH = Math.max(screenH, x.b);
         int n = 0;
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        int skippedDup = 0;
         for (Node x : nodes) {
-            String lab = x.label().replace('\n', ' ').replace('"', '\'');
+            String lab = x.label().replace('\n', ' ').replace('"', '\'').replaceAll("\\s+", " ").trim();
+            if (lab.isEmpty() && !x.clickable && !x.editable && !x.scrollable && !x.checkable) continue;
             if (lab.length() > 70) lab = lab.substring(0, 70) + "…";
+            String key = x.kind() + "|" + lab + "|" + (x.t / 40);
+            if (!lab.isEmpty() && !seen.add(key)) { skippedDup++; continue; }
             StringBuilder f = new StringBuilder();
             if (x.clickable) f.append(" click");
             if (x.editable) f.append(" edit");
@@ -95,13 +108,74 @@ final class AgentPlan {
             if (x.selected) f.append(" selected");
             if (x.password) f.append(" password");
             if (!x.enabled) f.append(" disabled");
+            if (screenH > 400) {
+                if (x.b <= screenH * 0.12) f.append(" @top");
+                else if (x.t >= screenH * 0.88) f.append(" @bottom");
+            }
             String line = "[" + x.id + "] " + x.kind() + " \"" + lab + "\"" + f + "\n";
             if (sb.length() + line.length() > maxChars) { sb.append("… (more below, scroll)\n"); break; }
             sb.append(line);
             if (++n >= MAX_NODES) break;
         }
-        if (n == 0) sb.append("(no readable elements — the app may still be loading)\n");
+        if (n == 0) sb.append("(no readable elements — the app may still be loading, or it is a picture / game / web view)\n");
+        else if (labelled(nodes) < 6 && isBrowser(pkg)) sb.append("(a web page with few readable elements: scroll, use the address bar, or tap_xy with the screenshot)\n");
         return sb.toString();
+    }
+
+    static int labelled(List<Node> nodes) {
+        int k = 0;
+        for (Node x : nodes) if (!x.label().trim().isEmpty()) k++;
+        return k;
+    }
+
+    static boolean isBrowser(String pkg) {
+        if (pkg == null) return false;
+        String p = pkg.toLowerCase(Locale.ROOT);
+        return p.contains("chrome") || p.contains("browser") || p.contains("firefox") || p.contains("opera") || p.contains("brave") || p.contains("edge")
+                || p.contains("webview") || p.contains("duckduckgo") || p.contains("samsung.android.app.sbrowser") || p.contains("mint");
+    }
+
+    /** When a screenshot helps (only sent if the user has a Gemini key): unreadable screens, web pages, or a step that changed nothing. */
+    static boolean wantScreenshot(String pkg, List<Node> nodes, int sameCount, boolean lastFailed) {
+        if (nodes.size() < 4) return true;
+        if (labelled(nodes) < 6) return true;
+        if (isBrowser(pkg) && labelled(nodes) < 15) return true;
+        return sameCount >= 1 || lastFailed;
+    }
+
+    /** The UPI PIN / bank PIN entry screen: the agent stops here, the user types the PIN. */
+    static boolean isPinScreen(String pkg, List<Node> nodes) {
+        String p = pkg == null ? "" : pkg.toLowerCase(Locale.ROOT);
+        if (p.contains("npci") || p.contains("pinactivity")) return true;
+        for (Node n : nodes) {
+            String l = (n.text + " " + n.desc + " " + n.viewId).toLowerCase(Locale.ROOT);
+            if (l.contains("upi pin") || l.contains("enter pin") || l.contains("mpin") || l.contains("पिन डाल") || l.contains("यूपीआई पिन")) return true;
+        }
+        return false;
+    }
+
+    private static final Pattern DOMAIN = Pattern.compile("(?i)\\b((?:https?://)?(?:www\\.)?[a-z0-9][a-z0-9-]{1,62}(?:\\.[a-z0-9-]{2,63})*\\.(?:com|in|org|net|co\\.in|gov\\.in|nic\\.in|edu|io|ai|app|info|me|co)(?:/[^\\s]*)?)");
+
+    /** A website named in the goal ("irctc.co.in पर टिकट देखो", "https://…") → the URL to open first; null when none. */
+    static String siteUrl(String goal) {
+        if (goal == null) return null;
+        Matcher m = DOMAIN.matcher(goal);
+        if (!m.find()) return null;
+        String u = m.group(1);
+        if (u.contains("@")) return null;
+        return u.toLowerCase(Locale.ROOT).startsWith("http") ? u : "https://" + u;
+    }
+
+    private static final String[] CONTINUE_W = {"जारी रखो", "जारी रखें", "जारी", "आगे बढ़ो", "आगे करो", "continue", "jari rakho", "jaari rakho", "aage badho",
+            "aage karo", "और करो", "बाकी करो", "बाकी भी करो", "keep going", "carry on"};
+
+    /** "जारी रखो" after the agent stopped at its step limit. */
+    static boolean isContinue(String said) {
+        if (said == null) return false;
+        String t = " " + said.toLowerCase(Locale.ROOT).replaceAll("[.,!?।]", " ").replaceAll("\\s+", " ").trim() + " ";
+        if (t.trim().split(" ").length > 5) return false;
+        for (String w : CONTINUE_W) if (t.contains(" " + w + " ")) return true;
+        return false;
     }
 
     static String userTurn(String goal, List<String> history, String screen, int step) {
@@ -147,6 +221,7 @@ final class AgentPlan {
                 case "longpress": case "long_click": a = "long_press"; break;
                 case "search": case "submit": a = "enter"; break;
                 case "tapxy": case "tap_at": a = "tap_xy"; break;
+                case "openurl": case "open_website": case "browse": case "navigate": case "goto": case "url": a = "open_url"; break;
                 default: break;
             }
             s.action = a;
@@ -155,6 +230,7 @@ final class AgentPlan {
             s.dir = o.optString("dir", o.optString("direction", "down")).trim().toLowerCase(Locale.ROOT);
             s.app = o.optString("app", o.optString("package", a.equals("open_app") ? s.text : "")).trim();
             s.say = o.optString("say", o.optString("reason", o.optString("message", ""))).trim();
+            s.url = o.optString("url", o.optString("link", a.equals("open_url") ? s.text : "")).trim();
             s.x = intOf(o, "x", -1);
             s.y = intOf(o, "y", -1);
             return s;

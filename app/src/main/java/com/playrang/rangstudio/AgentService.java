@@ -64,7 +64,7 @@ public class AgentService extends AccessibilityService {
 
     @Override
     public void onDestroy() {
-        inst = null;
+        if (inst == this) inst = null;
         hideOverlay();
         Agent.stopAll(null);
         super.onDestroy();
@@ -72,7 +72,7 @@ public class AgentService extends AccessibilityService {
 
     @Override
     public boolean onUnbind(android.content.Intent intent) {
-        inst = null;
+        if (inst == this) inst = null; // a late unbind of an old instance must not hide the new one
         return super.onUnbind(intent);
     }
 

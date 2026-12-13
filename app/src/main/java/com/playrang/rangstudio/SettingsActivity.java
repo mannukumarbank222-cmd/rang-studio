@@ -257,6 +257,29 @@ public class SettingsActivity extends Activity {
         ai.addView(getKey);
         ai.addView(text("🎙️ Live बात (ChatGPT जैसी आवाज़ वाली बातचीत) के लिए यही key चाहिए: aistudio.google.com खोलें → Google से लॉगिन → \"Get API key\" → \"Create API key\" → कॉपी करके ऊपर डालें और सेव करें। मुफ़्त है।",
                 13f, Ui.MUTED, false));
+        // v5.1: optional Pollinations key for faster AI pictures in videos
+        ai.addView(text("🎬 वीडियो के AI चित्र (वैकल्पिक): मुफ़्त सेवा हर ~45 सेकंड 1 चित्र देती है। enter.pollinations.ai से key लेकर यहाँ डालें तो सारे दृश्यों के AI चित्र जल्दी बनेंगे।", 13f, Ui.MUTED, false));
+        final EditText pk = new EditText(this);
+        pk.setHint("Pollinations key (वैकल्पिक)");
+        pk.setSingleLine(true);
+        pk.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        pk.setText(prefs.getString("pollinations_key", ""));
+        pk.setTextSize(15);
+        pk.setTextColor(Ui.TEXT);
+        pk.setHintTextColor(Ui.MUTED);
+        pk.setBackground(Ui.stroke(Ui.SURFACE, Ui.CHIP_STROKE, dp(1), dp(10)));
+        pk.setPadding(dp(12), dp(10), dp(12), dp(10));
+        pk.setMinHeight(dp(48));
+        ai.addView(pk, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        TextView pSave = button("Pollinations key सेव करें", false);
+        pSave.setOnClickListener(x -> {
+            String k = pk.getText().toString().trim();
+            if (k.isEmpty()) prefs.edit().remove("pollinations_key").apply(); else prefs.edit().putString("pollinations_key", k).apply();
+            Toast.makeText(this, k.isEmpty() ? "मुफ़्त AI चित्र (धीमे) इस्तेमाल होंगे" : "Pollinations key सेव हो गई ✅", Toast.LENGTH_SHORT).show();
+        });
+        LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        pl.topMargin = dp(8);
+        ai.addView(pSave, pl);
 
         // Live voice
         ai.addView(text("Live आवाज़", 15, Ui.TEXT, true));

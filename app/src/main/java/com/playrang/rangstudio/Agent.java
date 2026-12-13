@@ -29,6 +29,28 @@ final class Agent {
     private volatile boolean stopped;
     private volatile String stopWhy;
     private Thread thread;
+    private List<String> resumeHistory;   // "जारी रखो": the previous run's steps
+
+    // v5.1: the last run stopped at the step limit → "जारी रखो" continues it (for 10 minutes)
+    private static String pausedGoal;
+    private static List<String> pausedHistory;
+    private static long pausedAt;
+
+    static boolean canContinue() { return pausedGoal != null && System.currentTimeMillis() - pausedAt < 10 * 60000L; }
+
+    /** Continues the task that stopped at the 15-step limit, with another 15 steps. */
+    static boolean continueLast(Context c, Listener l) {
+        if (!enabled() || !canContinue()) return false;
+        stopAll(null);
+        final Agent a = new Agent(c, pausedGoal, l);
+        a.resumeHistory = pausedHistory;
+        pausedGoal = null;
+        cur = a;
+        main.post(() -> voice(c));
+        a.thread = new Thread(a::loop, "mitra-agent");
+        a.thread.start();
+        return true;
+    }
 
     private Agent(Context c, String goal, Listener l) {
         this.app = c.getApplicationContext();
@@ -98,9 +120,19 @@ final class Agent {
         SharedPreferences p = app.getSharedPreferences("mitra", Context.MODE_PRIVATE);
         String key = p.getString("gemini_key", "");
         String model = p.getString("gemini_model", "gemini-flash-latest");
-        List<String> history = AgentPlan.newHistory();
+        List<String> history = resumeHistory != null ? resumeHistory : AgentPlan.newHistory();
+        if (resumeHistory != null) history.add("(the user said: continue — keep working on the same goal)");
         String lastScreen = null;
         int same = 0, aiFails = 0, bad = 0;
+        boolean lastFailed = false;
+        // v5.1 browser path: a website in the goal is opened in the browser first, then the normal loop works on the page
+        String site = resumeHistory == null ? AgentPlan.siteUrl(goal) : null;
+        if (site != null) {
+            s.showStep("🌐 " + site + " खोल रहा हूँ…");
+            boolean ok = openUrl(site);
+            history.add("open_url \"" + site + "\"" + (ok ? " → ok" : " → FAILED"));
+            sleep(2500);
+        }
         for (int step = 1; step <= AgentPlan.MAX_STEPS; step++) {
             if (stopped) { finish(false, stopWhy == null ? "रोक दिया।" : stopWhy); return; }
             s.showStep("कदम " + step + ": स्क्रीन देख रहा हूँ…");
@@ -112,8 +144,9 @@ final class Agent {
             same = AgentPlan.sameScreen(screen, lastScreen) ? same + 1 : 0;
             lastScreen = screen;
             if (same >= 3) { finish(false, "स्क्रीन आगे नहीं बढ़ रही, इसलिए रुक गया। बाकी काम आप कर लीजिए या दूसरे शब्दों में बताइए।"); return; }
+            if (AgentPlan.isPinScreen(pkg, nodes)) { finish(false, "यहाँ PIN आपको खुद डालना है 🔒 — मित्र कभी PIN या पासवर्ड नहीं डालता।"); return; }
             String img = null;
-            if (nodes.size() < 4 && key.trim().length() > 10) img = s.screenshotB64();
+            if (key.trim().length() > 10 && AgentPlan.wantScreenshot(pkg, nodes, same, lastFailed)) img = s.screenshotB64();
             s.showStep("कदम " + step + ": सोच रहा हूँ…");
             String reply = AiClient.complete(AgentPlan.SYSTEM,
                     AgentPlan.userTurn(goal, history, screen + (img != null ? "(a screenshot of the screen is attached)\n" : ""), step),
@@ -138,6 +171,7 @@ final class Agent {
                 case "done": finish(true, st.say.isEmpty() ? "हो गया।" : st.say); return;
                 case "fail": finish(false, st.say.isEmpty() ? "यह काम पूरा नहीं हो पाया।" : st.say); return;
                 case "open_app": ok = openApp(st.app.isEmpty() ? st.text : st.app); break;
+                case "open_url": ok = !st.url.isEmpty() && openUrl(st.url.startsWith("http") ? st.url : "https://" + st.url); break;
                 case "tap": case "long_press": {
                     if (n == null) { ok = false; break; }
                     int risk = AgentPlan.risk(n, "tap", "");
@@ -165,9 +199,13 @@ final class Agent {
                 default: ok = false; history.add("(unknown action " + st.action + ")");
             }
             history.add(st + (n != null ? " [" + n.kind() + " \"" + trim(n.label()) + "\"]" : "") + (ok ? " → ok" : " → FAILED"));
+            lastFailed = !ok;
             sleep(ok ? 350 : 150);
         }
-        finish(false, "बहुत कदम हो गए पर काम पूरा नहीं हुआ। बाकी आप कर लीजिए, या छोटे हिस्सों में बताइए।");
+        pausedGoal = goal;
+        pausedHistory = history.size() > 30 ? new java.util.ArrayList<>(history.subList(history.size() - 30, history.size())) : history;
+        pausedAt = System.currentTimeMillis();
+        finish(false, AgentPlan.MAX_STEPS + " कदम हो गए, काम अभी पूरा नहीं हुआ। आगे करना हो तो बोलिए “जारी रखो”, या बाकी आप कर लीजिए।");
     }
 
     private void sendLoop(String who, String[] pkgs) {
@@ -235,6 +273,15 @@ final class Agent {
     }
 
     // ------------------------------------------------------------------ helpers
+    /** Opens a web page in Chrome when installed (its pages are readable by the agent), else the default browser. */
+    private boolean openUrl(String url) {
+        Intent i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        if (app.getPackageManager().getLaunchIntentForPackage("com.android.chrome") != null) {
+            try { app.startActivity(new Intent(i).setPackage("com.android.chrome")); return true; } catch (Exception ignored) { }
+        }
+        try { app.startActivity(i); return true; } catch (Exception e) { return false; }
+    }
+
     private boolean openApp(String name) {
         Intent i = ActionHandler.appIntent(app, name);
         if (i == null) return false;

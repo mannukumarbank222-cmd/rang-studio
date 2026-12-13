@@ -105,6 +105,8 @@ final class Router {
         if (CommandParser.isQuestionLike(t)) return false;
         boolean connect = false;
         for (String c : CONNECT) if ((" " + t + " ").contains(" " + CommandParser.fold(c) + " ")) connect = true;
-        return connect && has(t, ACT_V);
+        if (connect && has(t, ACT_V)) return true;
+        // v5.1: a task on a named website ("irctc.co.in पर कल की ट्रेन देखो") → the agent opens it in the browser
+        return AgentPlan.siteUrl(raw) != null && t.split(" ").length >= 4 && has(t, ACT_V);
     }
 }

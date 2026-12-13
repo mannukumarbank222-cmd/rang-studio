@@ -93,6 +93,7 @@ final class ActionHandler {
     private String optKind, optText;     // what to do with the chosen contact
     private int optGen;
     private String awaitName, awaitText; // "किसको कॉल करूँ? नाम बताइए" → next message is the name
+    private String awaitVpaFor, awaitVpaAmt; // v5.1: "राजू की UPI ID बताइए" → next message is the UPI ID
 
     void reset() { lastContact = null; lastNumber = null; options = null; awaitName = null; }
 
@@ -108,6 +109,15 @@ final class ActionHandler {
     boolean tryLocal(String raw) {
         // v5.0: "बस" while the phone agent works stops it
         if (Agent.isRunning() && Convo.isStop(raw)) { Agent.stopAll("ठीक है, रोक दिया।"); return true; }
+        // v5.1: "जारी रखो" continues an agent task that stopped at its step limit
+        if (Agent.canContinue() && AgentPlan.isContinue(raw)) {
+            host.botSay("ठीक है, आगे करता हूँ — ऊपर हर कदम दिखेगा।");
+            lastLaunch = "app";
+            main.postDelayed(() -> Agent.continueLast(act, null), 700);
+            return true;
+        }
+        // v5.1: a multi-step task on a named website goes to the agent (browser path), not to a plain search
+        if (Agent.enabled() && AgentPlan.siteUrl(raw) != null && Router.agentGoal(raw)) { execute("agent", raw, ""); return true; }
         CommandParser.Cmd pre = Router.before(raw);
         if (pre != null) { execute(pre.type, pre.a, pre.b); return true; }
         List<CommandParser.Cmd> cs = CommandParser.parseAll(raw);
@@ -139,7 +149,7 @@ final class ActionHandler {
 
     /** The user is being asked something (a contact choice, a permission, a name): the queue waits for it. */
     private boolean waitingForUser() {
-        return options != null || awaitName != null || permYes != null || permNo != null || searching || launching;
+        return options != null || awaitName != null || awaitVpaFor != null || permYes != null || permNo != null || searching || launching;
     }
 
     private static boolean isCall(String type) { return type.startsWith("call") || type.equals("dial") || type.equals("phone"); }
@@ -223,6 +233,18 @@ final class ActionHandler {
 
     /** Handles answers to a pending question ("पहला", a name from the list, "रहने दो", or the name we asked for). */
     boolean handlePending(String raw) {
+        if (awaitVpaFor != null) { // v5.1: the UPI ID we asked for (typed or spoken)
+            String vpa = UpiPay.findVpa(raw);
+            if (vpa != null) {
+                String who = awaitVpaFor, amt = awaitVpaAmt;
+                awaitVpaFor = null;
+                options = null;
+                prefs.edit().putString(UpiPay.prefKey(who), vpa).apply();
+                payVpa(vpa, who, amt);
+                return true;
+            }
+            if (options == null) awaitVpaFor = null;
+        }
         if (options != null) {
             List<Option> ops = options;
             if (CommandParser.isCancel(raw) && CommandParser.ordinal(raw) < 0) {
@@ -433,6 +455,7 @@ final class ActionHandler {
                 case "copy": case "note": copy(a); break;
                 case "reminder": reminder(a, b); break;
                 case "upi": upi(); break;
+                case "pay": case "upi_pay": pay(a, b); break;
                 case "navigate": case "navigation": navigate(a); break;
                 case "selfie": execute("camera", "front", ""); break;
                 case "share": {
@@ -1220,6 +1243,49 @@ final class ActionHandler {
         if (bi < 0) bi = AppMatcher.best(name, apps);
         if (bi < 0) return null;
         return pm.getLaunchIntentForPackage(apps.get(bi).pkg);
+    }
+
+    // ---- v5.1 UPI payment to a person: "राजू को ₹500 भेजो" → "भेज दूँ?" → the UPI app opens with payee + amount; the user enters the PIN
+    void pay(String who, String amount) {
+        String w = who == null ? "" : who.trim();
+        String amt = UpiPay.amount(amount);
+        if (w.isEmpty()) { host.botSay("किसे पैसे भेजने हैं? जैसे बोलिए: “राजू को ₹500 भेजो”।"); return; }
+        String vpa = UpiPay.findVpa(w);
+        if (vpa == null) vpa = prefs.getString(UpiPay.prefKey(w), null);
+        if (vpa != null) { payVpa(vpa, vpa.equalsIgnoreCase(w) ? w : w, amt); return; }
+        awaitVpaFor = w;
+        awaitVpaAmt = amt;
+        final String fw = w, fa = amt;
+        List<Option> ops = new ArrayList<>();
+        ops.add(new Option("💳 UPI ऐप में खुद चुनूँगा", null, () -> { awaitVpaFor = null; upi(); }));
+        ops.add(new Option("रहने दें", null, () -> { awaitVpaFor = null; host.botSay("ठीक है, पैसे नहीं भेजे।"); }));
+        ask(fw + " की UPI ID मुझे नहीं पता। उनकी UPI ID बोलिए या लिखिए (जैसे 98xxxxxx10@ybl) — अगली बार के लिए याद रखूँगा।"
+                + (fa.isEmpty() ? "" : " रकम: ₹" + fa), ops, "pay", "");
+        awaitVpaFor = fw; // ask() keeps options; the typed/spoken UPI ID is handled first in handlePending
+        awaitVpaAmt = fa;
+    }
+
+    private void payVpa(final String vpa, final String who, final String amt) {
+        if (!UpiPay.validVpa(vpa)) { host.botSay("यह UPI ID सही नहीं लगती: " + vpa); return; }
+        yesNoQuestion = true;
+        List<Option> ops = new ArrayList<>();
+        ops.add(new Option("✅ हाँ, UPI ऐप खोलो", null, () -> launchUpi(vpa, who, amt)));
+        ops.add(new Option("❌ नहीं", null, () -> host.botSay("ठीक है, पैसे नहीं भेजे।")));
+        ask((amt.isEmpty() ? who + " (" + vpa + ") को पैसे" : who + " (" + vpa + ") को ₹" + amt) + " भेज दूँ? UPI ऐप खुलेगा — PIN आप खुद डालेंगे 🔒", ops, "yesno", "");
+        yesNoQuestion = true;
+    }
+
+    private void launchUpi(String vpa, String who, String amt) {
+        Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(UpiPay.uriString(vpa, who, amt, "Mitra se")));
+        PackageManager pm = act.getPackageManager();
+        String pref = prefs.getString("upi_app", "");
+        if (!pref.isEmpty() && pm.getLaunchIntentForPackage(pref) != null) {
+            Intent j = new Intent(i).setPackage(pref);
+            if (j.resolveActivity(pm) != null) { host.botSay("UPI ऐप खोल रहा हूँ — रकम भर दी है, अब UPI PIN आप खुद डालिए। मित्र कभी PIN नहीं डालता 🔒"); if (start(j, null)) return; }
+        }
+        if (i.resolveActivity(pm) == null) { host.botSay("फ़ोन में कोई UPI ऐप नहीं मिला। PhonePe, Google Pay, Paytm या BHIM इंस्टॉल कीजिए।"); return; }
+        host.botSay("किस UPI ऐप से भेजें, चुनिए — रकम भर दी है, PIN आप खुद डालेंगे 🔒");
+        start(Intent.createChooser(i, "UPI ऐप चुनें"), "UPI ऐप नहीं खुला।");
     }
 
     // ---- UPI apps: open only (Mitra never makes payments)

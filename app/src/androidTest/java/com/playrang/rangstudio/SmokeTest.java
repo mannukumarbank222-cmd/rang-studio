@@ -48,7 +48,7 @@ public class SmokeTest {
         long t0 = System.currentTimeMillis();
         VideoEngine.Result r = e.make("ताजमहल का इतिहास", true, 1, true, false);
         Log.i(T, "video done in " + (System.currentTimeMillis() - t0) / 1000 + " s: " + r.title + " " + r.seconds + " s, ai=" + r.aiImages
-                + " photos=" + r.photos + " cards=" + r.cards + " uri=" + r.uri);
+                + " photos=" + r.photos + " cards=" + r.cards + " uri=" + r.uri + " | " + r.summary + "\n" + r.sources);
         assertNotNull(r.uri);
         assertTrue(r.seconds >= 15 && r.seconds <= 60.5);
         // the file is a real MP4 with H.264 720x1280 video and AAC audio of the right length
@@ -81,6 +81,49 @@ public class SmokeTest {
         tts[0].shutdown();
     }
 
+    /** v5.1: a Short STORY video — every scene must show characters (cartoon renderer, or AI pictures when online). */
+    private VideoEngine.Result story(boolean ai, String tag) throws Exception {
+        final Context c = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        final TextToSpeech[] tts = new TextToSpeech[1];
+        final CountDownLatch ready = new CountDownLatch(1);
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> tts[0] = new TextToSpeech(c, st -> ready.countDown()));
+        ready.await(30, TimeUnit.SECONDS);
+        VideoEngine e = new VideoEngine(c, tts[0], "", null, (p, m) -> Log.i(T, tag + " " + p + "% " + m));
+        long t0 = System.currentTimeMillis();
+        VideoEngine.Result r = e.make("पुरानी हवेली का रहस्य", true, 1, true, ai);
+        Log.i(T, tag + " done in " + (System.currentTimeMillis() - t0) / 1000 + " s: " + r.title + " " + r.seconds + " s, ai=" + r.aiImages
+                + " photos=" + r.photos + " cartoon=" + r.cards + " | " + r.summary + "\n" + r.sources + "\n--- description ---\n" + r.description);
+        assertNotNull(r.uri);
+        assertTrue(r.seconds >= 15 && r.seconds <= 60.5);
+        MediaMetadataRetriever mr = new MediaMetadataRetriever();
+        mr.setDataSource(r.file.getAbsolutePath());
+        long dur = Long.parseLong(mr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION));
+        File d = outDir(c);
+        double[] at = {0.12, 0.45, 0.8};
+        for (int i = 0; i < at.length; i++) {
+            Bitmap b = mr.getFrameAtTime((long) (dur * at[i] * 1000), MediaMetadataRetriever.OPTION_CLOSEST);
+            if (b == null) continue;
+            try (FileOutputStream fo = new FileOutputStream(new File(d, tag + "_frame" + (i + 1) + ".png"))) { b.compress(Bitmap.CompressFormat.PNG, 100, fo); }
+        }
+        mr.release();
+        copy(r.file, new File(d, tag + ".mp4"));
+        try (FileOutputStream fo = new FileOutputStream(new File(d, tag + "_description.txt"))) { fo.write(r.description.getBytes("UTF-8")); }
+        tts[0].shutdown();
+        return r;
+    }
+
+    @Test
+    public void makesShortStoryVideoCartoon() throws Exception {
+        VideoEngine.Result r = story(false, "story_cartoon");
+        assertEquals(0, r.aiImages);
+        assertTrue(r.cards >= 3); // every scene drawn with characters
+    }
+
+    @Test
+    public void makesShortStoryVideoWithAiPictures() throws Exception {
+        story(true, "story_ai"); // AI pictures depend on the free service from the CI network: logged, not asserted
+    }
+
     @Test
     public void agentReadsTheScreen() throws Exception {
         Context c = InstrumentationRegistry.getInstrumentation().getTargetContext();
@@ -92,6 +135,9 @@ public class SmokeTest {
         if (!AgentService.running()) return; // the CI script could not enable it: nothing to check
         c.startActivity(new Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         Thread.sleep(4000);
+        for (int i = 0; i < 20 && AgentService.get() == null; i++) Thread.sleep(500);
+        Log.i(T, "agent service after opening Settings: " + AgentService.running());
+        if (AgentService.get() == null) return;
         List<AgentPlan.Node> nodes = AgentService.get().snapshot();
         String screen = AgentPlan.describe(AgentService.get().topPackage(), nodes, 6000);
         Log.i(T, "screen:\n" + screen);

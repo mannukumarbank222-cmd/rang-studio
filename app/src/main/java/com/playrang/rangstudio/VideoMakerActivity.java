@@ -34,7 +34,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-/** v5.0 "वीडियो बनाओ": topic or script (typed or spoken) → Short (9:16) or Long (16:9) MP4 made on the phone. */
+/** "वीडियो बनाओ": topic, story idea or script (typed or spoken) → Short (9:16) or Long (16:9) MP4 made on the phone. v5.1: story mode with characters. */
 public class VideoMakerActivity extends Activity {
     static final String EXTRA_TOPIC = "topic", EXTRA_FORMAT = "format";
     private static final int REQ_STORAGE = 31, REQ_MIC = 32;
@@ -47,7 +47,7 @@ public class VideoMakerActivity extends Activity {
     private final List<TextView> fmtChips = new ArrayList<>(), lenChips = new ArrayList<>(), imgChips = new ArrayList<>();
     private LinearLayout lenRow, progressBox, resultBox;
     private Switch music;
-    private TextView makeBtn, status, mic, credits;
+    private TextView makeBtn, status, mic, credits, summary, srcToggle;
     private ProgressBar bar;
     private VideoView player;
     private TextToSpeech tts;
@@ -55,6 +55,7 @@ public class VideoMakerActivity extends Activity {
     private VideoEngine engine;
     private Thread worker;
     private Uri lastUri;
+    private String lastDescription;
     private Ear ear;
 
     private int dp(float v) { return Ui.dp(this, v); }
@@ -125,7 +126,7 @@ public class VideoMakerActivity extends Activity {
 
         LinearLayout c1 = card(body);
         c1.addView(text("किस पर वीडियो बनाऊँ?", 16, Ui.TEXT, true));
-        c1.addView(text("विषय लिखिए या 🎤 दबाकर बोलिए — जैसे “चंद्रयान-3 की कहानी”, “सुबह जल्दी उठने के फ़ायदे”। अपनी पूरी स्क्रिप्ट भी दे सकते हैं, मित्र उसी को बोलेगा।", 13, Ui.MUTED, false));
+        c1.addView(text("विषय लिखिए या 🎤 दबाकर बोलिए — जैसे “पुरानी हवेली का रहस्य” (कहानी: किरदार आपस में बात करेंगे) या “सुबह जल्दी उठने के फ़ायदे”। अपनी पूरी स्क्रिप्ट भी दे सकते हैं।", 13, Ui.MUTED, false));
         LinearLayout tr = new LinearLayout(this);
         tr.setGravity(Gravity.CENTER_VERTICAL);
         topic = new EditText(this);
@@ -173,8 +174,8 @@ public class VideoMakerActivity extends Activity {
         c2.addView(wrap(lenRow));
         c2.addView(text("चित्र", 15, Ui.TEXT, true));
         LinearLayout ir = row();
-        TextView ai = chip("✨ AI से बने चित्र");
-        TextView ph = chip("📷 असली फ़ोटो (इंटरनेट)");
+        TextView ai = chip("✨ AI चित्र + कार्टून");
+        TextView ph = chip("⚡ तेज़: कार्टून / फ़ोटो");
         ai.setOnClickListener(v -> { aiImages = true; refreshChips(); });
         ph.setOnClickListener(v -> { aiImages = false; refreshChips(); });
         imgChips.add(ai);
@@ -182,6 +183,8 @@ public class VideoMakerActivity extends Activity {
         ir.addView(ai, chipLp());
         ir.addView(ph, chipLp());
         c2.addView(wrap(ir));
+        c2.addView(text("AI चित्र मुफ़्त सेवा से बनते हैं (हर ~45 सेकंड 1 चित्र), इसलिए कुछ दृश्य AI चित्र होंगे और बाकी फ़ोन पर बने कार्टून दृश्य — दोनों में किरदार दिखेंगे। "
+                + "‘तेज़’ में कहानी के सारे दृश्य कार्टून बनते हैं, जानकारी वाले वीडियो में असली फ़ोटो। तेज़ AI चित्र: सेटिंग्स › Pollinations key (वैकल्पिक)।", 12, Ui.MUTED, false));
         music = new Switch(this);
         music.setText("हल्का बैकग्राउंड संगीत");
         music.setTextColor(Ui.TEXT);
@@ -206,7 +209,7 @@ public class VideoMakerActivity extends Activity {
         progressBox.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(12)));
         status = text("", 14, Ui.TEXT, false);
         progressBox.addView(status);
-        progressBox.addView(text("बनते समय मित्र खुला रखें। Short ~2-4 मिनट, Long ~5-15 मिनट लग सकते हैं (इंटरनेट और फ़ोन पर निर्भर)।", 12, Ui.MUTED, false));
+        progressBox.addView(text("बनते समय मित्र खुला रखें। बचा हुआ समय ऊपर दिखता है (इंटरनेट और फ़ोन पर निर्भर)।", 12, Ui.MUTED, false));
         progressBox.setVisibility(View.GONE);
 
         resultBox = card(body);
@@ -223,7 +226,20 @@ public class VideoMakerActivity extends Activity {
         rr.addView(share, chipLp());
         rr.addView(yt, chipLp());
         resultBox.addView(wrap(rr));
+        summary = text("", 13, Ui.TEXT, false);
+        resultBox.addView(summary);
+        srcToggle = text("▸ स्रोत", 14, Ui.SAFFRON_DARK, true);
+        srcToggle.setMinHeight(dp(44));
+        srcToggle.setGravity(Gravity.CENTER_VERTICAL);
+        srcToggle.setOnClickListener(v -> {
+            boolean open = credits.getVisibility() != View.VISIBLE;
+            credits.setVisibility(open ? View.VISIBLE : View.GONE);
+            srcToggle.setText(open ? "▾ स्रोत" : "▸ स्रोत");
+        });
+        resultBox.addView(srcToggle);
         credits = text("", 11.5f, Ui.MUTED, false);
+        credits.setTextIsSelectable(true);
+        credits.setVisibility(View.GONE);
         resultBox.addView(credits);
         resultBox.setVisibility(View.GONE);
 
@@ -293,7 +309,7 @@ public class VideoMakerActivity extends Activity {
         final boolean sf = shortFmt, ai = aiImages, mu = music.isChecked();
         final int mins = minutes;
         engine = new VideoEngine(this, tts, prefs.getString("gemini_key", ""), prefs.getString("gemini_model", "gemini-flash-latest"),
-                (pct, msg) -> main.post(() -> { bar.setProgress(pct); status.setText(msg); }));
+                (pct, msg) -> main.post(() -> { if (pct >= 0) bar.setProgress(pct); status.setText(msg); }));
         final VideoEngine e = engine;
         worker = new Thread(() -> {
             try {
@@ -326,11 +342,13 @@ public class VideoMakerActivity extends Activity {
         }
         lastUri = r.uri;
         int sec = (int) Math.round(r.seconds);
-        status.setText("✅ “" + r.title + "” तैयार — " + (sec / 60 > 0 ? sec / 60 + " मिनट " : "") + sec % 60 + " सेकंड। गैलरी › Movies › Mitra में सेव है।"
-                + (r.cards > 0 ? "\n(" + r.cards + " दृश्यों के लिए चित्र नहीं मिला, वहाँ रंगीन टाइटल कार्ड लगाया।)" : ""));
+        status.setText("✅ “" + r.title + "” तैयार — " + (sec / 60 > 0 ? sec / 60 + " मिनट " : "") + sec % 60 + " सेकंड। गैलरी › Movies › Mitra में सेव है।");
         resultBox.setVisibility(View.VISIBLE);
-        credits.setText(r.credits == null || r.credits.isEmpty() ? (r.aiImages > 0 ? "चित्र: AI से बनाए गए (Pollinations / Gemini)।" : "")
-                : r.credits + (r.aiImages > 0 ? "\nबाकी चित्र: AI से बनाए गए।" : ""));
+        summary.setText("🖼️ " + r.summary + (r.descUri != null ? "\n📝 विवरण (YouTube description): Download › Mitra › " + r.descName : ""));
+        lastDescription = r.description;
+        credits.setText(r.sources + (r.credits == null || r.credits.isEmpty() ? "" : "\n\n" + r.credits));
+        credits.setVisibility(View.GONE);
+        srcToggle.setText("▸ स्रोत");
         try {
             player.setVideoURI(r.uri);
             MediaController mc = new MediaController(this);
@@ -344,7 +362,7 @@ public class VideoMakerActivity extends Activity {
         if (lastUri == null) return;
         Intent s = new Intent(Intent.ACTION_SEND).setType("video/mp4").putExtra(Intent.EXTRA_STREAM, lastUri)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        if (credits.getText().length() > 0) s.putExtra(Intent.EXTRA_TEXT, credits.getText().toString());
+        if (lastDescription != null && !lastDescription.isEmpty()) s.putExtra(Intent.EXTRA_TEXT, lastDescription);
         if (pkg != null) {
             s.setPackage(pkg);
             try { startActivity(s); return; } catch (Exception e) {

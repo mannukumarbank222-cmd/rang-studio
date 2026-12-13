@@ -351,6 +351,48 @@ final class CommandParser {
         return m.trim();
     }
 
+    // ---------------------------------------------------------------- v5.1 payments
+    private static final Pattern AMOUNT = Pattern.compile("(₹\\s*|rs\\.?\\s*|inr\\s*)?(\\d[\\d,]*(?:\\.\\d{1,2})?)\\s*(₹|रुपये|रुपए|रुपया|रूपये|रूपए|रुपय|रु\\.?|rs\\.?|rupees?|rupaye|rupaiye|rupay|rupiya|rupya|inr)?(?![\\d])");
+    private static final String[] PAY_V = {"भेजो", "भेज दो", "भेज", "भेजिए", "भेजना", "भेज दीजिए", "bhejo", "bhej do", "bhej", "send", "pay", "पे करो", "pe karo",
+            "पेमेंट", "payment", "transfer", "ट्रांसफर", "दे दो", "de do", "दो", "देना", "dena", "चुका दो", "chuka do"};
+    private static final String[] PAY_FILL = {"भेज दीजिए", "भेज दो", "भेजिए", "भेजना", "भेजो", "भेज", "bhej do", "bhejo", "bhej", "send", "pay karo", "pay kar do", "pay",
+            "पे करो", "पे कर दो", "pe karo", "payment karo", "payment kar do", "payment", "पेमेंट करो", "पेमेंट कर दो", "पेमेंट", "transfer karo", "transfer", "ट्रांसफर करो", "ट्रांसफर",
+            "दे दो", "de do", "देना है", "देना", "dena", "चुका दो", "chuka do", "कर दो", "करो", "kar do", "karo", "का", "ka", "की", "ki", "के", "ke", "please", "pls", "upi से", "upi se",
+            "upi", "यूपीआई", "से", "se", "पैसे", "पैसा", "paise", "paisa", "money", "rupees", "rupee", "रुपये", "रुपए", "मित्र", "mitra", "जी", "ji", "अभी", "abhi", "now", "दो"};
+
+    /** "राजू को ₹500 भेजो" → pay(राजू, 500); "send 200 rupees to raju@ybl" → pay(raju@ybl, 200); null when this is not a payment. */
+    static Cmd pay(String raw) {
+        if (raw == null) return null;
+        String l = fold(raw).trim();
+        if (!has(norm(raw), PAY_V) && !l.contains("₹")) return null;
+        Matcher m = AMOUNT.matcher(l);
+        String amount = "";
+        int a0 = -1, a1 = -1;
+        while (m.find()) {
+            String num = m.group(2).replace(",", "");
+            boolean money = m.group(1) != null || m.group(3) != null;
+            if (!money || num.replace(".", "").length() > 7) continue;
+            amount = num; a0 = m.start(); a1 = m.end();
+            break;
+        }
+        boolean payWord = has(norm(raw), "pay", "payment", "पेमेंट", "transfer", "ट्रांसफर", "upi", "यूपीआई", "पैसे", "paise", "पैसा", "paisa", "money");
+        if (amount.isEmpty() && !payWord) return null;
+        String rest = a0 >= 0 ? (l.substring(0, a0) + " " + l.substring(a1)) : l;
+        rest = rest.replaceAll("[?!।.,]", " ").replaceAll("\\s+", " ").trim();
+        String name = "";
+        Matcher en = Pattern.compile("\\b(?:to|for)\\s+(.+)$").matcher(rest);
+        Matcher hi = Pattern.compile("^(.+?)\\s+(?:को|ko|के लिए|ke liye|ke liya)(?:\\s|$)").matcher(rest);
+        if (hi.find()) name = hi.group(1);
+        else if (en.find()) name = en.group(1);
+        else return null;    // no person: "500 रुपये भेजने हैं" → the UPI app (handled by the UPI words)
+        name = strip(name, PAY_FILL).trim();
+        name = name.replaceAll("^(?:send|pay|भेजो|bhejo)\\s+", "").trim();
+        if (name.isEmpty() || name.split(" ").length > 4) return null;
+        boolean vpa = name.matches("[a-z0-9.\\-_]{2,256}@[a-z][a-z0-9]{1,63}");
+        if (!vpa) name = restore(raw, name);
+        return cmd("pay", name, amount);
+    }
+
     // ---------------------------------------------------------------- main entry
     /** @return the action for this command, or null when it should go to the AI. */
     static Cmd parse(String raw) {
@@ -398,6 +440,12 @@ final class CommandParser {
         // Settings screens (wifi, bluetooth, brightness, location, airplane, data, hotspot, battery saver, sound, display …)
         Cmd st = settingsPage(t, words, question);
         if (st != null) return st;
+
+        // v5.1 UPI payment to a person ("राजू को ₹500 भेजो", "send 200 rupees to raju@ybl"): opens the UPI app after a confirmation
+        if (!strongQ && !has(t, WA) && !has(t, MSG_W) && !has(t, SMS_W)) {
+            Cmd pay = pay(raw);
+            if (pay != null) return pay;
+        }
 
         // WhatsApp (by number, by contact name, share, open, WA call)
         if (has(t, WA)) return whatsapp(raw, t, question, strongQ);

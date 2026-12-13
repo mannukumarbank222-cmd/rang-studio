@@ -32,6 +32,12 @@ final class VideoPlan {
         double dur;         // scene length (s)
         String img;         // image file path, null → generated title card
         String credit = ""; // image credit line (Openverse / Wikimedia)
+        // v5.1 story mode
+        List<StoryPlan.Line> lines = new ArrayList<>(); // who says what (narrator + characters); text = all lines joined
+        List<String> chars = new ArrayList<>();          // ids of the characters in this scene
+        String setting = "", time = "", action = "", prompt = "", search = "";
+        String source = "";  // where the picture came from: StoryPlan.SRC_*
+        float[] env;         // narration loudness, StoryPlan.ENV_HZ values per second (lip-sync)
         Scene() { }
         Scene(String text, String visual) { this.text = text == null ? "" : text.trim(); this.visual = visual == null ? "" : visual.trim(); }
     }

@@ -429,7 +429,8 @@ public class MainActivity extends Activity implements ActionHandler.Host {
         tv.setLinkTextColor(mine ? Color.WHITE : Ui.SAFFRON_DARK);
         tv.setMaxWidth(Ui.bubbleMaxWidth(this));
         tv.setTag(BUBBLE_TAG);
-        box.addView(tv);
+        // v5.0 fix: explicit WRAP_CONTENT — a vertical LinearLayout's default MATCH_PARENT child made every bubble as narrow as its timestamp
+        box.addView(tv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         TextView ts = new TextView(this);
         ts.setText(now());
