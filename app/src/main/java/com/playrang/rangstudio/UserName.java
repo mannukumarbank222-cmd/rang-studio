@@ -171,6 +171,11 @@ final class UserName {
         return why + " (कोड " + code + ")";
     }
 
+    /** v6.1: the app is unlocked only by a real Google account e-mail (sign-in is mandatory; a typed name never unlocks it). */
+    static boolean unlocks(String googleEmail) {
+        return googleEmail != null && googleEmail.trim().matches("[^@\\s]+@[^@\\s]+\\.[^@\\s]+");
+    }
+
     /** Whether a failed sign-in is worth retrying without the ID-token request (config mismatch). */
     static boolean retryWithoutToken(int code) { return code == 10 || code == 12500; }
 

@@ -68,6 +68,7 @@ final class StoryPlan {
 
     static final class Story {
         String title = "", kind = "story", style = STYLE_STORY;
+        boolean noCast;   // v6.1: bhajan / shayari / wishes / slideshow: no presenter drawn over the pictures
         List<Character> chars = new ArrayList<>();
         List<VideoPlan.Scene> scenes = new ArrayList<>();
         boolean story() { return !"facts".equals(kind); }
@@ -313,7 +314,8 @@ final class StoryPlan {
     static void normalize(Story st, String topic) {
         if (st.title.isEmpty()) st.title = topic.length() > 40 ? topic.substring(0, 40) : topic;
         if (st.style.isEmpty()) st.style = st.story() ? STYLE_STORY : STYLE_FACTS;
-        if (st.chars.isEmpty()) {
+        if (st.noCast) { st.chars.clear(); for (VideoPlan.Scene x : st.scenes) x.chars.clear(); }
+        if (st.chars.isEmpty() && !st.noCast) {
             if (st.story()) {
                 st.chars.add(new Character("raju", "राजू", "Raju", "male", 11, "thin, short black hair, big curious eyes", "yellow kurta and blue shorts"));
                 st.chars.add(new Character("dadi", "दादी", "Dadi", "female", 70, "kind face, white hair in a bun, round glasses", "white saree with a red border"));
@@ -326,7 +328,7 @@ final class StoryPlan {
             VideoPlan.Scene s = st.scenes.get(i);
             if (s.setting.isEmpty()) s.setting = CartoonLayout.bgKind(s.prompt + " " + s.text).equals("park") ? bgTopic : CartoonLayout.bgKind(s.prompt + " " + s.text);
             if (s.time.isEmpty()) s.time = CartoonLayout.isNight(s.prompt + " " + s.text + " " + topic) ? "night" : "day";
-            if (s.chars.isEmpty()) {
+            if (s.chars.isEmpty() && !st.noCast) {
                 // facts: the presenter is in every scene; story: the first two characters
                 for (Character c : st.chars) { s.chars.add(c.id); if (!st.story() || s.chars.size() >= 2) break; }
             }

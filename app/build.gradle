@@ -7,8 +7,8 @@ android {
     minSdk 24
     targetSdk 34
     ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }
-    versionCode 11
-    versionName '6.0'
+    versionCode 12
+    versionName '6.1'
     // emulator smoke test only (.github/workflows/smoke.yml); not part of the release APK
     testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
   }

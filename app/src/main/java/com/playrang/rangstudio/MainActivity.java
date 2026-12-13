@@ -88,6 +88,7 @@ public class MainActivity extends Activity implements ActionHandler.Host {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        if (SignInGate.blocked(this)) return; // v6.1: locked until Google sign-in
         Ui.init(this);
         Ui.window(this);
         prefs = getSharedPreferences("mitra", MODE_PRIVATE);
@@ -233,6 +234,15 @@ public class MainActivity extends Activity implements ActionHandler.Host {
         muteBtn.setContentDescription("आवाज़ चालू करें");
         muteBtn.setOnClickListener(v -> toggleMute());
         header.addView(muteBtn, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        // v6.1: 📞 call mode — a full-screen hands-free call with मित्र अस्त्र (status answers, videos keep going)
+        TextView callBtn = headerIcon("📞");
+        callBtn.setContentDescription("कॉल मोड");
+        callBtn.setOnClickListener(v -> {
+            if (convMode) endConversation(true);
+            if (listening) stopListening();
+            startActivity(new Intent(this, CallActivity.class));
+        });
+        header.addView(callBtn, new LinearLayout.LayoutParams(dp(48), dp(48)));
         TextView more = headerIcon("⋮");
         more.setTextColor(Ui.TEXT);
         more.setTypeface(Typeface.DEFAULT_BOLD);

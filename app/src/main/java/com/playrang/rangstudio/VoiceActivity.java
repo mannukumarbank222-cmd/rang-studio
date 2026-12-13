@@ -63,6 +63,7 @@ public class VoiceActivity extends Activity implements ActionHandler.Host {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        if (SignInGate.blocked(this)) return; // v6.1: locked until Google sign-in
         Ui.init(this);
         prefs = getSharedPreferences("mitra", MODE_PRIVATE);
         WakeService.pause(this, "voice", 0);
@@ -447,6 +448,7 @@ public class VoiceActivity extends Activity implements ActionHandler.Host {
 
     @Override
     protected void onDestroy() {
+        if (actions == null) { super.onDestroy(); return; } // closed by the sign-in gate before it was built
         destroyed = true;
         WakeGuard.GLOBAL.report(userSpoke, System.currentTimeMillis()); // false-trigger learning for the wake word
         actions.dispose();

@@ -81,6 +81,7 @@ public class WakeService extends Service {
     }
 
     static void start(Context c) {
+        if (!Profile.signedIn(c)) return; // v6.1: nothing works before Google sign-in
         if (!hasMic(c)) return; // a microphone service without the mic permission would crash on Android 14
         // Wake word runs only on the offline model; without it Mitra stays quiet and asks once to download it.
         if (!ModelManager.ready(c)) { promptModel(c, false); return; }

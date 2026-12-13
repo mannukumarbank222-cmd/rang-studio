@@ -81,6 +81,13 @@ final class GoogleLogin {
         } catch (Throwable ignored) { }
     }
 
+    /** "खाता बदलें": signs out of Google's picker only, so the app stays unlocked unless a new account fails. */
+    static void switchAccount(Activity a, Runnable done) {
+        try {
+            client(a, true).signOut().addOnCompleteListener(a, t -> { if (done != null) done.run(); });
+        } catch (Throwable e) { if (done != null) done.run(); }
+    }
+
     static void signOut(Activity a, Runnable done) {
         Profile.signOut(a);
         try {

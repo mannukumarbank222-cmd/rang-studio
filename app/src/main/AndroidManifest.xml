@@ -11,6 +11,7 @@
   <!-- "हमेशा सुनें" (always-listen wake word) -->
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
   <uses-permission android:name="android.permission.WAKE_LOCK"/>
   <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
@@ -92,6 +93,10 @@
     <!-- v6.0: Google (Gmail) sign-in + the name मित्र अस्त्र calls the user by -->
     <activity android:name=".AccountActivity" android:exported="false" android:label="आपका खाता"
         android:windowSoftInputMode="adjustResize|stateHidden"/>
+    <!-- v6.1: 📞 call mode — full-screen hands-free call with मित्र अस्त्र -->
+    <activity android:name=".CallActivity" android:exported="false" android:label="मित्र अस्त्र कॉल"
+        android:launchMode="singleTask" android:excludeFromRecents="true"
+        android:configChanges="orientation|screenSize|keyboardHidden|screenLayout"/>
     <activity android:name=".AgentSetupActivity" android:exported="false" android:label="मित्र अस्त्र को और ताक़त दें"/>
     <activity android:name=".VideoMakerActivity" android:exported="false" android:label="वीडियो बनाओ"
         android:windowSoftInputMode="adjustResize|stateHidden" android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden|screenLayout"/>
@@ -108,6 +113,8 @@
       </intent-filter>
     </activity>
     <service android:name=".WakeService" android:exported="false" android:foregroundServiceType="microphone"/>
+    <!-- v6.1: videos keep being made in the background (during a call, in another app, screen off) -->
+    <service android:name=".VideoService" android:exported="false" android:foregroundServiceType="dataSync"/>
     <!-- v5.0 optional "मित्र एजेंट" (accessibility): OFF until the user turns it on after the in-app disclosure -->
     <service android:name=".AgentService" android:label="@string/agent_label" android:exported="true"
         android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">

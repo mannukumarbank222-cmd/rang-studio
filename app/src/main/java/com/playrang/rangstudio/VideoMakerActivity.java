@@ -12,7 +12,6 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.speech.tts.TextToSpeech;
 import android.text.InputType;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -30,39 +29,42 @@ import android.widget.TextView;
 import android.widget.Toast;
 import android.widget.VideoView;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-/** "वीडियो बनाओ": topic, story idea or script (typed or spoken) → Short (9:16) or Long (16:9) MP4 made on the phone. v5.1: story mode with characters. */
+/**
+ * "वीडियो बनाओ": topic, story idea or script (typed or spoken) → MP4 made on the phone. v5.1: story mode with characters.
+ * v6.1: video kinds (bhajan with lyrics, wishes, cartoon, kids moral story, shayari, news explainer, facts, motivation,
+ * product ad, slideshow from gallery photos), 9:16 or 16:9 at any length, made in {@link VideoService} (keeps going in
+ * the background and during a 📞 call) with live progress from {@link TaskProgress}.
+ */
 public class VideoMakerActivity extends Activity {
-    static final String EXTRA_TOPIC = "topic", EXTRA_FORMAT = "format";
-    private static final int REQ_STORAGE = 31, REQ_MIC = 32;
+    static final String EXTRA_TOPIC = "topic", EXTRA_FORMAT = "format", EXTRA_KIND = "kind", EXTRA_SHOW = "show_result", EXTRA_PICK = "pick_photos";
+    private static final int REQ_STORAGE = 31, REQ_MIC = 32, REQ_PHOTOS = 33;
+    static final int[] LENGTHS = {0, 2, 3, 5, 10};
+    static final int MAX_PHOTOS = 30;
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private SharedPreferences prefs;
     private EditText topic;
-    private boolean shortFmt = true, aiImages = true;
-    private int minutes = 3;
-    private final List<TextView> fmtChips = new ArrayList<>(), lenChips = new ArrayList<>(), imgChips = new ArrayList<>();
+    private boolean vertical = true, aiImages = true, kindTouched;
+    private int minutes = 0;
+    private VideoKind kind = VideoKind.AUTO;
+    private final List<String> photos = new ArrayList<>();
+    private final List<TextView> fmtChips = new ArrayList<>(), lenChips = new ArrayList<>(), imgChips = new ArrayList<>(), kindChips = new ArrayList<>();
     private LinearLayout lenRow, progressBox, resultBox;
     private Switch music;
-    private TextView makeBtn, status, mic, credits, summary, srcToggle, elapsed;
-    private long startedAt;
-    // v6.0: a live "⏱️ 0:42" so the user always sees that work is going on
+    private TextView makeBtn, status, mic, credits, summary, srcToggle, elapsed, photoBtn;
+    private String myTask;          // the TaskProgress id this screen shows
+    private boolean shownDone;
     private final Runnable tick = new Runnable() {
-        @Override public void run() {
-            if (worker == null || elapsed == null) return;
-            elapsed.setText("⏱️ बीता समय " + VideoPlan.clock(System.currentTimeMillis() - startedAt));
-            main.postDelayed(this, 1000);
-        }
+        @Override public void run() { refreshProgress(); if (myTask != null) main.postDelayed(this, 1000); }
     };
+    private final Runnable onTasks = () -> main.post(this::refreshProgress);
     private ProgressBar bar;
     private VideoView player;
-    private TextToSpeech tts;
-    private boolean ttsReady, pendingStart;
-    private VideoEngine engine;
-    private Thread worker;
     private Uri lastUri;
     private String lastDescription;
     private Ear ear;
@@ -74,33 +76,35 @@ public class VideoMakerActivity extends Activity {
         super.onCreate(b);
         Ui.init(this);
         Ui.window(this);
+        if (SignInGate.blocked(this)) return;
         prefs = getSharedPreferences("mitra", MODE_PRIVATE);
-        initTts();
         buildUi();
-        Intent i = getIntent();
+        TaskProgress.addListener(onTasks);
+        handle(getIntent(), b == null);
+    }
+
+    @Override
+    protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        setIntent(i);
+        handle(i, true);
+    }
+
+    private void handle(Intent i, boolean fresh) {
         String t = i.getStringExtra(EXTRA_TOPIC);
         String f = i.getStringExtra(EXTRA_FORMAT);
+        String k = i.getStringExtra(EXTRA_KIND);
         if (t != null) topic.setText(t);
-        if ("long".equals(f)) setFormat(false);
-        if (t != null && !t.trim().isEmpty() && f != null && !f.isEmpty()) { pendingStart = true; maybeAutoStart(); }
-    }
-
-    private void initTts() {
-        TextToSpeech.OnInitListener l = st -> main.post(() -> {
-            ttsReady = st == TextToSpeech.SUCCESS;
-            if (ttsReady) {
-                int r = tts.setLanguage(new Locale("hi", "IN"));
-                tts.setSpeechRate(0.95f);
-                if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED)
-                    Toast.makeText(this, "फ़ोन में हिंदी आवाज़ नहीं मिली — सेटिंग्स › ‘हिंदी आवाज़ डाउनलोड करें’।", Toast.LENGTH_LONG).show();
-            }
-            maybeAutoStart();
-        });
-        tts = Voice.hasGoogle(this) ? new TextToSpeech(this, l, Voice.GOOGLE_TTS) : new TextToSpeech(this, l);
-    }
-
-    private void maybeAutoStart() {
-        if (pendingStart && ttsReady && worker == null) { pendingStart = false; start(); }
+        VideoKind vk = k != null ? VideoKind.byId(k) : t != null ? VideoKind.detect(t) : null;
+        if (vk != null) setKind(vk, false);
+        if (f != null && !f.isEmpty()) setFormat(VideoKind.verticalFor(f, kind));
+        // a job already running (started from chat / a call / earlier): show its live progress
+        String cur = VideoService.currentTask();
+        if (myTask == null && cur != null) attach(cur);
+        if (i.getBooleanExtra(EXTRA_SHOW, false) && VideoService.lastResult != null && myTask == null) showResult(VideoService.lastResult);
+        if (!fresh) return;
+        if (kind == VideoKind.SLIDESHOW && photos.isEmpty() && (i.getBooleanExtra(EXTRA_PICK, false) || (t != null && f != null))) { main.postDelayed(this::pickPhotos, 400); return; }
+        if (t != null && !t.trim().isEmpty() && f != null && !f.isEmpty() && kind != VideoKind.SLIDESHOW) main.post(this::start);
     }
 
     // ------------------------------------------------------------------ UI
@@ -162,10 +166,25 @@ public class VideoMakerActivity extends Activity {
         c1.addView(tr, tl);
 
         LinearLayout c2 = card(body);
+        // v6.1: what kind of video (bhajan, wishes, cartoon, kids story, shayari, news, facts, motivation, ad, photo slideshow)
         c2.addView(text("कैसा वीडियो?", 16, Ui.TEXT, true));
+        LinearLayout kr1 = row(), kr2 = row();
+        for (int k = 0; k < VideoKind.ALL.length; k++) {
+            final VideoKind vk = VideoKind.ALL[k];
+            TextView ch = chip(vk.label);
+            ch.setOnClickListener(v -> setKind(vk, true));
+            kindChips.add(ch);
+            (k < 6 ? kr1 : kr2).addView(ch, chipLp());
+        }
+        c2.addView(wrap(kr1));
+        c2.addView(wrap(kr2));
+        photoBtn = chip("🖼️ गैलरी से फ़ोटो चुनें");
+        photoBtn.setOnClickListener(v -> pickPhotos());
+        c2.addView(photoBtn, chipLp());
+        c2.addView(text("आकार", 15, Ui.TEXT, true));
         LinearLayout fr = row();
-        TextView sh = chip("📱 Short (9:16, 15-60 सेकंड)");
-        TextView lo = chip("🖥️ Long (16:9, 2-10 मिनट)");
+        TextView sh = chip("📱 9:16 (Shorts / Reels)");
+        TextView lo = chip("🖥️ 16:9 (YouTube)");
         sh.setOnClickListener(v -> setFormat(true));
         lo.setOnClickListener(v -> setFormat(false));
         fmtChips.add(sh);
@@ -173,9 +192,10 @@ public class VideoMakerActivity extends Activity {
         fr.addView(sh, chipLp());
         fr.addView(lo, chipLp());
         c2.addView(wrap(fr));
+        c2.addView(text("लंबाई", 15, Ui.TEXT, true));
         lenRow = row();
-        for (final int m : new int[]{2, 3, 5, 10}) {
-            TextView ch = chip(m + " मिनट");
+        for (final int m : LENGTHS) {
+            TextView ch = chip(m == 0 ? "⚡ छोटा (15-60 सेकंड)" : m + " मिनट");
             ch.setOnClickListener(v -> { minutes = m; refreshChips(); });
             lenChips.add(ch);
             lenRow.addView(ch, chipLp());
@@ -192,10 +212,10 @@ public class VideoMakerActivity extends Activity {
         ir.addView(ai, chipLp());
         ir.addView(ph, chipLp());
         c2.addView(wrap(ir));
-        c2.addView(text("AI चित्र मुफ़्त सेवा से बनते हैं (हर ~45 सेकंड 1 चित्र), इसलिए कुछ दृश्य AI चित्र होंगे और बाकी फ़ोन पर बने कार्टून दृश्य — दोनों में किरदार दिखेंगे। "
-                + "‘तेज़’ में कहानी के सारे दृश्य कार्टून बनते हैं, जानकारी वाले वीडियो में असली फ़ोटो। तेज़ AI चित्र (एक साथ 3): सेटिंग्स › Pollinations key या चित्र बना सकने वाली Gemini key (वैकल्पिक)।", 12, Ui.MUTED, false));
+        c2.addView(text("AI चित्र मुफ़्त सेवा से बनते हैं (हर ~45 सेकंड 1 चित्र), इसलिए कुछ दृश्य AI चित्र होंगे और बाकी फ़ोन पर बने दृश्य। किरदार हर दृश्य में एक जैसे दिखें, इसके लिए हर किरदार का "
+                + "एक तय रूप और बीज (seed) इस्तेमाल होता है; हर चित्र पर धीमा कैमरा मूवमेंट (Ken Burns) और कैप्शन। तेज़ AI चित्र (एक साथ 3): सेटिंग्स › Pollinations key या चित्र बना सकने वाली Gemini key (वैकल्पिक)।", 12, Ui.MUTED, false));
         music = new Switch(this);
-        music.setText("हल्का बैकग्राउंड संगीत");
+        music.setText("बैकग्राउंड संगीत (वीडियो के मूड के हिसाब से)");
         music.setTextColor(Ui.TEXT);
         music.setTextSize(15);
         music.setMinHeight(dp(48));
@@ -206,7 +226,7 @@ public class VideoMakerActivity extends Activity {
         makeBtn.setGravity(Gravity.CENTER);
         makeBtn.setMinHeight(dp(54));
         makeBtn.setBackground(Ui.ripple(Ui.round(Ui.SAFFRON, dp(27)), 0x55FFFFFF));
-        makeBtn.setOnClickListener(v -> { if (worker != null) cancel(); else start(); });
+        makeBtn.setOnClickListener(v -> { if (myTask != null) cancel(); else start(); });
         LinearLayout.LayoutParams mb = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         mb.topMargin = dp(4);
         mb.bottomMargin = dp(12);
@@ -220,7 +240,8 @@ public class VideoMakerActivity extends Activity {
         progressBox.addView(status);
         elapsed = text("", 12.5f, Ui.SAFFRON_DARK, true);
         progressBox.addView(elapsed);
-        progressBox.addView(text("बनते समय मित्र अस्त्र खुला रखें। आवाज़ें और चित्र अब साथ-साथ बनते हैं; बचा हुआ समय ऊपर दिखता है (इंटरनेट और फ़ोन पर निर्भर)।", 12, Ui.MUTED, false));
+        progressBox.addView(text("वीडियो बैकग्राउंड में बनता रहेगा — चाहें तो यह स्क्रीन बंद करें, दूसरा ऐप खोलें या 📞 कॉल पर मित्र अस्त्र से पूछें “वीडियो कहाँ तक पहुँचा?”। "
+                + "तैयार होते ही नोटिफ़िकेशन आएगा।", 12, Ui.MUTED, false));
         progressBox.setVisibility(View.GONE);
 
         resultBox = card(body);
@@ -258,16 +279,48 @@ public class VideoMakerActivity extends Activity {
         refreshChips();
     }
 
-    private void setFormat(boolean s) { shortFmt = s; refreshChips(); }
+    private void setFormat(boolean v) { vertical = v; refreshChips(); }
+
+    /** v6.1: a kind brings its usual aspect (news → 16:9, the rest 9:16) unless the user already picked one. */
+    private void setKind(VideoKind k, boolean byTap) {
+        kind = k;
+        if (byTap) kindTouched = true;
+        vertical = k.vertical;
+        if (k == VideoKind.SLIDESHOW) aiImages = false;
+        if (topic != null) topic.setHint(hintFor(k));
+        refreshChips();
+        if (byTap && k == VideoKind.SLIDESHOW && photos.isEmpty()) pickPhotos();
+    }
+
+    private static String hintFor(VideoKind k) {
+        switch (k.id) {
+            case "bhajan": return "जैसे: शिव भजन, हनुमान आरती…";
+            case "wish": return "जैसे: सोनू का जन्मदिन, दिवाली की शुभकामना…";
+            case "shayari": return "जैसे: दोस्ती पर शायरी…";
+            case "kids": return "जैसे: ईमानदार लकड़हारा…";
+            case "cartoon": return "जैसे: शेर और चूहा…";
+            case "news": return "जैसे: बजट 2026 में क्या है…";
+            case "facts": return "जैसे: अंतरिक्ष के रोचक तथ्य…";
+            case "motivation": return "जैसे: हार मत मानो…";
+            case "ad": return "जैसे: मेरी मिठाई की दुकान — ताज़ी मिठाइयाँ…";
+            case "slideshow": return "शीर्षक (वैकल्पिक): जैसे गोवा ट्रिप…";
+            default: return "विषय या स्क्रिप्ट…";
+        }
+    }
 
     private void refreshChips() {
-        style(fmtChips.get(0), shortFmt);
-        style(fmtChips.get(1), !shortFmt);
-        int[] ms = {2, 3, 5, 10};
-        for (int i = 0; i < lenChips.size(); i++) style(lenChips.get(i), ms[i] == minutes);
+        if (fmtChips.isEmpty()) return;
+        style(fmtChips.get(0), vertical);
+        style(fmtChips.get(1), !vertical);
+        for (int i = 0; i < lenChips.size(); i++) style(lenChips.get(i), LENGTHS[i] == minutes);
         style(imgChips.get(0), aiImages);
         style(imgChips.get(1), !aiImages);
-        lenRow.setVisibility(shortFmt ? View.GONE : View.VISIBLE);
+        for (int i = 0; i < kindChips.size(); i++) style(kindChips.get(i), VideoKind.ALL[i] == kind);
+        boolean slide = kind == VideoKind.SLIDESHOW;
+        photoBtn.setVisibility(slide ? View.VISIBLE : View.GONE);
+        photoBtn.setText(photos.isEmpty() ? "🖼️ गैलरी से फ़ोटो चुनें" : "🖼️ " + photos.size() + " फ़ोटो चुनी गईं — बदलें");
+        style(photoBtn, !photos.isEmpty());
+        for (TextView t : imgChips) t.setVisibility(slide ? View.GONE : View.VISIBLE);
     }
 
     private void style(TextView t, boolean on) {
@@ -302,61 +355,152 @@ public class VideoMakerActivity extends Activity {
         ear.start(Lang.srLocale(Lang.get(prefs.getString("lang", "auto")), prefs.getString("auto_sr", "hi-IN")), 30000, false);
     }
 
-    // ------------------------------------------------------------------ making
+    // ------------------------------------------------------------------ gallery photos (slideshow)
+    private void pickPhotos() {
+        Intent i = new Intent(Intent.ACTION_GET_CONTENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE)
+                .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        try { startActivityForResult(Intent.createChooser(i, "स्लाइडशो के लिए फ़ोटो चुनें"), REQ_PHOTOS); }
+        catch (Exception e) { Toast.makeText(this, "फ़ोटो चुनने वाला ऐप नहीं मिला", Toast.LENGTH_LONG).show(); }
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req != REQ_PHOTOS || res != RESULT_OK || data == null) return;
+        final List<Uri> uris = new ArrayList<>();
+        if (data.getClipData() != null) for (int k = 0; k < data.getClipData().getItemCount() && uris.size() < MAX_PHOTOS; k++) uris.add(data.getClipData().getItemAt(k).getUri());
+        else if (data.getData() != null) uris.add(data.getData());
+        if (uris.isEmpty()) return;
+        photoBtn.setText("⏳ फ़ोटो तैयार कर रहा हूँ…");
+        new Thread(() -> {
+            // copied into the app's own cache (smaller, upright), so the background service can read them later
+            File dir = new File(getCacheDir(), "slides");
+            VideoEngine.deleteAll(dir);
+            dir.mkdirs();
+            final List<String> got = new ArrayList<>();
+            for (int k = 0; k < uris.size(); k++) {
+                File f = new File(dir, "s" + k + ".jpg");
+                if (copyPhoto(uris.get(k), f)) got.add(f.getAbsolutePath());
+            }
+            main.post(() -> {
+                photos.clear();
+                photos.addAll(got);
+                refreshChips();
+                Toast.makeText(this, got.isEmpty() ? "फ़ोटो नहीं खुल पाईं" : got.size() + " फ़ोटो चुनी गईं ✅ — अब “वीडियो बनाओ” दबाइए", Toast.LENGTH_LONG).show();
+            });
+        }, "mitra-photos").start();
+    }
+
+    private boolean copyPhoto(Uri u, File out) {
+        try {
+            android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+            o.inJustDecodeBounds = true;
+            try (java.io.InputStream in = getContentResolver().openInputStream(u)) { android.graphics.BitmapFactory.decodeStream(in, null, o); }
+            if (o.outWidth <= 0) return false;
+            int sample = 1;
+            while (Math.max(o.outWidth, o.outHeight) / (sample * 2) >= 1600) sample *= 2;
+            android.graphics.BitmapFactory.Options o2 = new android.graphics.BitmapFactory.Options();
+            o2.inSampleSize = sample;
+            android.graphics.Bitmap bm;
+            try (java.io.InputStream in = getContentResolver().openInputStream(u)) { bm = android.graphics.BitmapFactory.decodeStream(in, null, o2); }
+            if (bm == null) return false;
+            int rot = 0;
+            try (java.io.InputStream in = getContentResolver().openInputStream(u)) {
+                int or = new android.media.ExifInterface(in).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1);
+                rot = or == 6 ? 90 : or == 3 ? 180 : or == 8 ? 270 : 0;
+            } catch (Exception ignored) { }
+            if (rot != 0) {
+                android.graphics.Matrix m = new android.graphics.Matrix();
+                m.postRotate(rot);
+                android.graphics.Bitmap r = android.graphics.Bitmap.createBitmap(bm, 0, 0, bm.getWidth(), bm.getHeight(), m, true);
+                if (r != bm) bm.recycle();
+                bm = r;
+            }
+            try (java.io.FileOutputStream fo = new java.io.FileOutputStream(out)) { bm.compress(android.graphics.Bitmap.CompressFormat.JPEG, 88, fo); }
+            bm.recycle();
+            return out.length() > 0;
+        } catch (Throwable e) { return false; }
+    }
+
+    // ------------------------------------------------------------------ making (v6.1: in VideoService)
     private void start() {
-        final String t = topic.getText().toString().trim();
-        if (t.isEmpty()) { Toast.makeText(this, "पहले विषय लिखिए या बोलिए", Toast.LENGTH_SHORT).show(); return; }
-        if (!ttsReady) { pendingStart = true; status.setText("आवाज़ इंजन तैयार हो रहा है…"); progressBox.setVisibility(View.VISIBLE); return; }
+        String t = topic.getText().toString().trim();
+        if (kind == VideoKind.SLIDESHOW) {
+            if (photos.isEmpty()) { pickPhotos(); return; }
+        } else if (t.isEmpty()) { Toast.makeText(this, "पहले विषय लिखिए या बोलिए", Toast.LENGTH_SHORT).show(); return; }
         if (Build.VERSION.SDK_INT < 29 && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, REQ_STORAGE);
             return;
         }
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                && !prefs.getBoolean("video_notif_asked", false)) {
+            prefs.edit().putBoolean("video_notif_asked", true).apply();
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 34); // optional: "वीडियो तैयार" notification
+        }
         prefs.edit().putBoolean("video_music", music.isChecked()).apply();
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        VideoEngine.Job j = new VideoEngine.Job();
+        j.topic = t;
+        j.kind = kind == VideoKind.AUTO ? VideoKind.detect(t) : kind;
+        j.vertical = vertical;
+        j.minutes = minutes;
+        j.music = music.isChecked();
+        j.ai = aiImages;
+        j.photos = new ArrayList<>(photos);
+        attach(VideoService.start(this, j));
+    }
+
+    /** Shows the live progress of a TaskProgress job (this screen or one started from chat / a call). */
+    private void attach(String id) {
+        myTask = id;
+        shownDone = false;
         progressBox.setVisibility(View.VISIBLE);
         resultBox.setVisibility(View.GONE);
         makeBtn.setText("■  रोकें");
         bar.setProgress(0);
-        final boolean sf = shortFmt, ai = aiImages, mu = music.isChecked();
-        final int mins = minutes;
-        engine = new VideoEngine(this, tts, prefs.getString("gemini_key", ""), prefs.getString("gemini_model", "gemini-flash-latest"),
-                (pct, msg) -> main.post(() -> { if (pct >= 0) bar.setProgress(pct); status.setText(msg); }));
-        final VideoEngine e = engine;
-        worker = new Thread(() -> {
-            try {
-                final VideoEngine.Result r = e.make(t, sf, mins, mu, ai);
-                main.post(() -> done(r, null));
-            } catch (InterruptedException ie) {
-                main.post(() -> done(null, "वीडियो बनाना रोक दिया।"));
-            } catch (Throwable ex) {
-                final String m = ex.getMessage() == null ? ex.getClass().getSimpleName() : ex.getMessage();
-                main.post(() -> done(null, e.cancelled.get() ? "वीडियो बनाना रोक दिया।" : "वीडियो नहीं बन पाया: " + m));
-            }
-        }, "mitra-video");
-        worker.start();
-        startedAt = System.currentTimeMillis();
         main.removeCallbacks(tick);
         main.post(tick);
     }
 
     private void cancel() {
-        if (engine != null) engine.cancel();
+        VideoService.cancel(this, myTask);
         status.setText("रोक रहा हूँ…");
     }
 
-    private void done(VideoEngine.Result r, String err) {
-        worker = null;
-        main.removeCallbacks(tick);
-        if (elapsed != null) elapsed.setText(r != null && r.timing != null && !r.timing.isEmpty() ? r.timing
-                : "⏱️ " + VideoPlan.clock(System.currentTimeMillis() - startedAt));
-        engine = null;
-        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        makeBtn.setText("🎬  एक और वीडियो बनाओ");
-        if (isFinishing() || isDestroyed()) return;
-        if (r == null || r.uri == null) {
-            status.setText(err == null ? "वीडियो नहीं बन पाया।" : err);
+    private void refreshProgress() {
+        if (myTask == null || isFinishing()) return;
+        TaskProgress.Task t = TaskProgress.get(myTask);
+        if (t == null) return;
+        long now = System.currentTimeMillis();
+        if (t.state == TaskProgress.QUEUED) { status.setText(TaskProgress.describe(t, now)); return; }
+        if (t.state == TaskProgress.RUNNING) {
+            bar.setProgress(t.pct);
+            status.setText(t.note.isEmpty() ? "शुरू हो रहा है…" : t.note);
+            String c1 = TaskProgress.countLine(t.done, t.total, t.unit, t.verb), c2 = TaskProgress.countLine(t.done2, t.total2, t.unit2, t.verb2);
+            double left = TaskProgress.etaLeft(t, now);
+            elapsed.setText("⏱️ बीता समय " + VideoPlan.clock(now - t.startMs) + (left >= 0 ? " • " + TaskProgress.etaText(left) + " बाकी" : "")
+                    + (t.stage.isEmpty() ? "" : "\nचरण " + t.stageNo + "/" + t.stageCount + ": " + t.stage) + (c1.isEmpty() ? "" : " • " + c1) + (c2.isEmpty() ? "" : " • " + c2));
             return;
         }
+        if (shownDone) return;
+        shownDone = true;
+        main.removeCallbacks(tick);
+        makeBtn.setText("🎬  एक और वीडियो बनाओ");
+        String id = myTask;
+        myTask = null;
+        if (t.state == TaskProgress.DONE && id.equals(VideoService.lastResultTask) && VideoService.lastResult != null) {
+            VideoEngine.Result r = VideoService.lastResult;
+            elapsed.setText(r.timing != null && !r.timing.isEmpty() ? r.timing : "⏱️ " + VideoPlan.clock(t.endMs - t.startMs));
+            showResult(r);
+        } else {
+            elapsed.setText("⏱️ " + VideoPlan.clock(Math.max(0, t.endMs - t.startMs)));
+            status.setText(TaskProgress.describe(t, now));
+        }
+    }
+
+    private void showResult(VideoEngine.Result r) {
+        if (r == null || r.uri == null || isFinishing() || isDestroyed()) return;
+        progressBox.setVisibility(View.VISIBLE);
+        bar.setProgress(100);
         lastUri = r.uri;
         int sec = (int) Math.round(r.seconds);
         status.setText("✅ “" + r.title + "” तैयार — " + (sec / 60 > 0 ? sec / 60 + " मिनट " : "") + sec % 60 + " सेकंड। गैलरी › Movies › Mitra में सेव है।");
@@ -404,9 +548,10 @@ public class VideoMakerActivity extends Activity {
 
     @Override
     protected void onDestroy() {
-        if (engine != null) engine.cancel();
+        // v6.1: the video keeps going in VideoService; this screen only stops watching it
+        TaskProgress.removeListener(onTasks);
+        main.removeCallbacksAndMessages(null);
         if (ear != null) ear.destroy();
-        if (tts != null) { tts.stop(); tts.shutdown(); }
         super.onDestroy();
     }
 

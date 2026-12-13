@@ -111,7 +111,31 @@ final class VideoEngine {
 
     private void check() throws InterruptedException { if (cancelled.get()) throw new InterruptedException("cancelled"); }
 
-    private void p(int pct, String m) { if (prog != null) prog.on(pct, m); }
+    private void p(int pct, String m) {
+        if (prog != null) prog.on(pct, m);
+        if (tid != null) TaskProgress.progress(tid, pct, etaHint, m, System.currentTimeMillis());
+        etaHint = -1;
+    }
+
+    /** v6.1: one video job — kind, aspect (9:16 / 16:9), length, the user's gallery photos (slideshow), the TaskProgress id. */
+    static final class Job {
+        String topic = "";
+        VideoKind kind = VideoKind.AUTO;
+        boolean vertical = true, music = true, ai = true;
+        int minutes = 0;                         // <= 1: short (15-60 s); otherwise minutes
+        List<String> photos = new ArrayList<>(); // slideshow: image files already copied into the app's cache
+        boolean quick, offline;                  // emulator smoke tests: tiny video, no network
+        String taskId;
+    }
+
+    private Job job = new Job();
+    private VideoKind kind = VideoKind.AUTO;
+    private String tid;
+    private volatile double etaHint = -1;
+    static final int STAGE_COUNT = 6;
+    static final double SLIDE_SEC = 3.2;    // slideshow: seconds each photo is on screen (+ lead / pause)
+
+    private void stage(int no, String name) { if (tid != null) TaskProgress.stage(tid, name, no, STAGE_COUNT); }
 
     /** "• लगभग 3 मिनट बाकी" */
     static String eta(double sec) {
@@ -131,6 +155,8 @@ final class VideoEngine {
         String v = voiceTotal > 0 && voiceDone < voiceTotal ? "🎙️ आवाज़ें " + Math.min(voiceDone + 1, voiceTotal) + "/" + voiceTotal : "🎙️ आवाज़ें तैयार ✓";
         String pi = picTotal <= 0 ? "" : picDone >= picTotal ? "🖼️ चित्र तैयार ✓" : picNote.isEmpty() ? "🖼️ चित्र " + Math.min(picDone + 1, picTotal) + "/" + picTotal : picNote;
         double left = Math.max(picsLeftSec, (voiceTotal - voiceDone) * 1.2) + (story == null ? 0 : VideoPlan.total(story.scenes) * encodeFactor);
+        if (tid != null) TaskProgress.counts(tid, Math.min(picDone, picTotal), picTotal, "चित्र", "बन गए", Math.min(voiceDone, voiceTotal), voiceTotal, "आवाज़ें", "तैयार");
+        etaHint = left;
         p(VideoPlan.combinedPct(voiceDone, voiceTotal, picDone, picTotal), v + (pi.isEmpty() ? "" : "\n" + pi) + eta(left));
     }
 
@@ -144,9 +170,20 @@ final class VideoEngine {
     static final String[] STAGES = {"कहानी", "आवाज़", "चित्र", "संगीत", "वीडियो", "सेव"};
 
     Result make(String topic, boolean shortFmt, int minutes, boolean music, boolean aiImages) throws Exception {
+        Job j = new Job();
+        j.topic = topic; j.vertical = shortFmt; j.minutes = shortFmt ? 0 : Math.max(2, minutes); j.music = music; j.ai = aiImages;
+        return make(j);
+    }
+
+    Result make(Job j) throws Exception {
+        job = j;
+        kind = j.kind == null ? VideoKind.AUTO : j.kind;
+        tid = j.taskId;
+        final String topic = kind.topicFor(j.topic);
+        final boolean music = j.music, aiImages = j.ai && !j.offline;
         started = System.currentTimeMillis();
         long[] ms = new long[STAGES.length];
-        VideoPlan.Spec spec = VideoPlan.spec(shortFmt, minutes);
+        VideoPlan.Spec spec = VideoPlan.spec(j.vertical, j.minutes, j.quick);
         dir = new File(ctx.getCacheDir(), "video");
         deleteAll(dir);
         dir.mkdirs();
@@ -154,9 +191,12 @@ final class VideoEngine {
         try {
             // 1) plan: title, kind, style, characters, scenes with speaker lines and English image prompts
             long t0 = System.currentTimeMillis();
+            stage(1, "कहानी और दृश्य लिखना");
+            etaHint = spec.targetSec * encodeFactor + 60;
             p(2, "✍️ कहानी और दृश्य लिख रहा हूँ…" + eta(spec.targetSec * encodeFactor + 60));
             StoryPlan.Story st = plan(topic, spec, work);
             story = st;
+            if (tid != null) TaskProgress.title(tid, st.title);
             List<VideoPlan.Scene> scenes = st.scenes;
             String title = st.title;
             ms[0] = System.currentTimeMillis() - t0;
@@ -167,8 +207,11 @@ final class VideoEngine {
             final Result res = new Result();
             final StringBuilder credits = new StringBuilder();
             final List<VideoPlan.Scene> picScenes = new ArrayList<>(scenes); // fit() may drop scenes from the live list
-            picTotal = picScenes.size();
-            Future<?> pics = work.submit(() -> {
+            boolean preset = true; // slideshow: every scene already has the user's photo
+            for (VideoPlan.Scene x : picScenes) if (x.img == null) preset = false;
+            picTotal = preset ? 0 : picScenes.size();
+            stage(2, kind.voice ? "आवाज़ें और चित्र" : "फ़ोटो और संगीत");
+            Future<?> pics = preset ? work.submit(() -> null) : work.submit(() -> {
                 try { pictures(st, picScenes, spec, aiImages, credits, res, work); }
                 catch (InterruptedException e) { throw new RuntimeException(e); }
                 catch (Throwable e) { // never lose the video for a picture problem: the rest become cartoon scenes
@@ -198,6 +241,12 @@ final class VideoEngine {
                     File wav = new File(dir, "s" + i + "_" + k + ".wav");
                     short[] pcm = null;
                     int[] sr = {0};
+                    if (!kind.voice) { // v6.1 slideshow: music + captions, no narration
+                        if (rate == 0) rate = 24000;
+                        parts.add(new short[(int) (SLIDE_SEC / Math.max(1, sc.lines.size()) * rate)]);
+                        voiceDone++;
+                        continue;
+                    }
                     if (synth(l.text, wav, st.find(l.who), st)) pcm = readWav(wav, sr);
                     // v6.0: a line that failed with the character's voice is tried once more with the default voice
                     if (pcm == null || pcm.length == 0) { wav.delete(); if (synth(l.text, wav, null, st)) pcm = readWav(wav, sr); }
@@ -252,6 +301,7 @@ final class VideoEngine {
             });
 
             long w0 = System.currentTimeMillis();
+            if (!pics.isDone()) stage(3, "चित्र");
             while (!pics.isDone()) { check(); both(); Thread.sleep(500); }
             try { pics.get(); } catch (java.util.concurrent.ExecutionException e) { if (e.getCause() instanceof RuntimeException && e.getCause().getCause() instanceof InterruptedException) throw (InterruptedException) e.getCause().getCause(); }
             ms[2] = Math.max(0, System.currentTimeMillis() - w0); // extra time spent waiting for pictures after the voices
@@ -260,6 +310,8 @@ final class VideoEngine {
             if (res.aiImages > 0) credits.append("AI चित्र: ").append(res.aiImages).append(" (Pollinations.ai / Gemini)\n");
             check();
 
+            stage(4, "आवाज़ और संगीत मिलाना");
+            etaHint = totalSec * encodeFactor + 5;
             p(59, "🎵 आवाज़ और संगीत मिला रहा हूँ…" + eta(totalSec * encodeFactor));
             AudioOut ao;
             try { ao = audio.get(); }
@@ -274,6 +326,7 @@ final class VideoEngine {
 
             // 5) encode (v6.0: next scene's picture prepared on a worker thread; on an encoder error, one retry at a smaller size)
             t0 = System.currentTimeMillis();
+            stage(5, "वीडियो जोड़ना (एन्कोडिंग)");
             File out = new File(dir, "out.mp4");
             try {
                 encode(scenes, spec, title, ao, out, totalSec, false, work);
@@ -290,6 +343,7 @@ final class VideoEngine {
 
             // 6) save to Movies/Mitra + description file
             t0 = System.currentTimeMillis();
+            stage(6, "गैलरी में सेव करना");
             p(99, "💾 गैलरी में सेव कर रहा हूँ…");
             res.title = title;
             res.seconds = totalSec;
@@ -323,7 +377,17 @@ final class VideoEngine {
 
     // ------------------------------------------------------------------ planning
     private StoryPlan.Story plan(String topic, VideoPlan.Spec spec, ExecutorService work) throws InterruptedException {
-        boolean storyHint = StoryPlan.looksLikeStory(topic);
+        // v6.1 slideshow: one scene per gallery photo, captions + music (no AI, no network)
+        if (kind == VideoKind.SLIDESHOW || (!job.photos.isEmpty())) {
+            List<String> ph = job.photos;
+            StoryPlan.Story st = VideoKind.SLIDESHOW.offline(topic, Math.max(1, ph.size()));
+            for (int i = 0; i < st.scenes.size() && i < ph.size(); i++) { st.scenes.get(i).img = ph.get(i); st.scenes.get(i).source = SRC_GALLERY; }
+            return st;
+        }
+        if (job.offline) return kind.offline(topic, 0); // smoke tests / no network: the kind's on-device plan
+        final String plain = topic;
+        topic = kind.plannerTopic(topic);
+        boolean storyHint = kind.storyMode(plain);
         StoryPlan.Story st = new StoryPlan.Story();
         if (VideoPlan.looksLikeScript(topic)) {
             for (VideoPlan.Scene s : VideoPlan.scenesFromText(topic, spec.vertical ? 110 : 220, "")) {
@@ -333,7 +397,8 @@ final class VideoEngine {
             st.kind = storyHint ? "story" : "facts";
             st.title = st.scenes.isEmpty() ? "वीडियो" : firstWords(st.scenes.get(0).text, 6);
             addVisuals(st, topic);
-            StoryPlan.normalize(st, topic);
+            applyKind(st);
+            StoryPlan.normalize(st, plain);
             return st;
         }
         List<int[]> parts = VideoPlan.batches(spec.scenes, 12);
@@ -343,6 +408,7 @@ final class VideoEngine {
         int got = first == null ? 0 : StoryPlan.parseInto(first, st);
         if (got > 0 && parts.size() > 1) {
             for (VideoPlan.Scene x : st.scenes) if (summary.length() < 1500) summary.append(firstWords(x.text, 12)).append(" … ");
+            if (tid != null) TaskProgress.counts(tid, st.scenes.size(), spec.scenes, "दृश्य", "लिखे गए", 0, 0, "", "");
             p(5, "✍️ कहानी और दृश्य लिख रहा हूँ… (" + st.scenes.size() + "/" + spec.scenes + " दृश्य) — बाकी हिस्से साथ-साथ");
             // v6.0 speed: the remaining batches are written in parallel (2 at a time), then added in order
             final String sum = summary.toString();
@@ -366,16 +432,28 @@ final class VideoEngine {
                     reply = planCall(topic, spec, storyHint, parts.get(b)[0], parts.get(b)[1], st, now.toString());
                 }
                 if (reply == null || StoryPlan.parseInto(reply, st) == 0) break;
+                if (tid != null) TaskProgress.counts(tid, Math.min(st.scenes.size(), spec.scenes), spec.scenes, "दृश्य", "लिखे गए", 0, 0, "", "");
                 p(2 + Math.min(6, st.scenes.size() * 6 / spec.scenes), "✍️ कहानी और दृश्य लिख रहा हूँ… (" + st.scenes.size() + "/" + spec.scenes + " दृश्य)");
             }
         }
         if (st.scenes.isEmpty()) {
-            p(8, "AI से स्क्रिप्ट नहीं मिली — फ़ोन पर ही किरदारों वाली छोटी कहानी बना रहा हूँ।");
-            return StoryPlan.offline(topic, storyHint);
+            p(8, "AI से स्क्रिप्ट नहीं मिली — फ़ोन पर ही छोटा वीडियो बना रहा हूँ।");
+            return kind.offline(plain, 0);
         }
         if (storyHint) st.kind = "story";
-        StoryPlan.normalize(st, topic);
+        applyKind(st);
+        StoryPlan.normalize(st, plain);
         return st;
+    }
+
+    static final String SRC_GALLERY = "फ़ोटो · आपकी गैलरी";
+
+    /** v6.1: the chosen kind's picture style, story/facts mode and presenter rule override what the planner guessed. */
+    private void applyKind(StoryPlan.Story st) {
+        if (kind == VideoKind.AUTO) return;
+        if (!kind.style.isEmpty()) st.style = kind.style;
+        st.kind = kind.story ? "story" : "facts";
+        st.noCast = kind.noCast;
     }
 
     /** One planner request with one retry (free engines are often briefly rate-limited). @return a usable reply or null */
@@ -509,8 +587,9 @@ final class VideoEngine {
     /** Narration placed at each scene + optional soft background pad (ducked under the voice) → raw PCM file. */
     private void mix(List<VideoPlan.Scene> sc, List<short[]> voice, int rate, double totalSec, boolean music, File out) throws Exception {
         int total = (int) Math.ceil(totalSec * rate) + rate / 2;
-        // chord pads: C, Am, F, G (Hz)
-        double[][] chords = {{261.63, 329.63, 392.00}, {220.00, 261.63, 329.63}, {174.61, 220.00, 261.63}, {196.00, 246.94, 293.66}};
+        // chord pads (Hz) — v6.1: a mood per video kind (calm C-Am-F-G, devotional D drone, happy and quicker, news in minor)
+        double[][] chords = chordsFor(kind.music);
+        final double bar = kind.music == VideoKind.MUSIC_DEVOTIONAL ? 6.0 : kind.music == VideoKind.MUSIC_HAPPY ? 2.0 : kind.music == VideoKind.MUSIC_NEWS ? 3.0 : 4.0;
         int[] starts = new int[sc.size()];
         double acc = 0;
         for (int i = 0; i < sc.size(); i++) { starts[i] = (int) ((acc + VideoPlan.LEAD) * rate); acc += sc.get(i).dur; }
@@ -532,8 +611,8 @@ final class VideoEngine {
                     }
                     if (music) {
                         double t = i / (double) rate;
-                        double[] ch = chords[(int) (t / 4.0) % chords.length];
-                        double inChord = (t % 4.0) / 4.0;
+                        double[] ch = chords[(int) (t / bar) % chords.length];
+                        double inChord = (t % bar) / bar;
                         double env = Math.min(1, inChord * 6) * (0.75 + 0.25 * Math.cos(inChord * Math.PI));
                         double fadeAll = Math.min(1, t / 2.0) * Math.min(1, Math.max(0, (totalSec - t) / 2.0));
                         double pad = 0;
@@ -549,6 +628,15 @@ final class VideoEngine {
         }
     }
 
+
+    static double[][] chordsFor(int mood) {
+        switch (mood) {
+            case VideoKind.MUSIC_DEVOTIONAL: return new double[][]{{146.83, 220.00, 293.66}, {196.00, 246.94, 293.66}, {220.00, 277.18, 329.63}, {146.83, 220.00, 293.66}};
+            case VideoKind.MUSIC_HAPPY: return new double[][]{{261.63, 329.63, 392.00}, {196.00, 246.94, 293.66}, {220.00, 261.63, 329.63}, {174.61, 220.00, 261.63}};
+            case VideoKind.MUSIC_NEWS: return new double[][]{{220.00, 261.63, 329.63}, {174.61, 220.00, 261.63}, {261.63, 329.63, 392.00}, {196.00, 246.94, 293.66}};
+            default: return new double[][]{{261.63, 329.63, 392.00}, {220.00, 261.63, 329.63}, {174.61, 220.00, 261.63}, {196.00, 246.94, 293.66}};
+        }
+    }
 
     // ------------------------------------------------------------------ pictures
     /**
@@ -566,6 +654,11 @@ final class VideoEngine {
     private void pictures(StoryPlan.Story st, List<VideoPlan.Scene> sc, VideoPlan.Spec spec, boolean ai, StringBuilder credits, Result res,
                           ExecutorService work) throws InterruptedException {
         int n = sc.size();
+        if (job.offline) { // smoke tests: on-device scenes only
+            for (VideoPlan.Scene x : sc) if (x.img == null) x.source = StoryPlan.SRC_CARTOON;
+            picDone = n;
+            return;
+        }
         boolean storyMode = st.story();
         long budget = !ai ? 0 : polliKey != null ? 9 * 60000L : spec.vertical ? 200000L : 420000L;
         final long end = System.currentTimeMillis() + budget;
@@ -1025,7 +1118,7 @@ final class VideoEngine {
         List<StoryPlan.Sub> subs = new ArrayList<>();
         double[] start = new double[1];
         long encT0 = System.currentTimeMillis();
-        int maxChars = spec.vertical ? 30 : 48;
+        int maxChars = kind.lyrics ? (spec.vertical ? 64 : 90) : spec.vertical ? 30 : 48; // v6.1: a whole lyric couplet at once
         @SuppressWarnings("unchecked") final Future<Bitmap>[] prefetch = new Future[1];
         prefetchIdx[0] = -1;
         try {
@@ -1066,7 +1159,7 @@ final class VideoEngine {
                         Canvas oc = new Canvas(overlay);
                         if (s.img == null) drawCast(oc, s, ts, w, h, spec.vertical, fade > 0 ? 1f - fade : 1f);
                         if (fade > 0 && sc.get(si + 1).img == null) drawCast(oc, sc.get(si + 1), 0, w, h, spec.vertical, fade);
-                        drawOverlay(overlay, oc, sub, showTitle ? title : null, spec.vertical);
+                        drawOverlay(overlay, oc, sub, showTitle ? title : null, spec.vertical, kind.lyrics);
                         gl.uploadSame(texO, overlay);
                         curChunk = ch;
                         titleShown = showTitle;
@@ -1292,14 +1385,35 @@ final class VideoEngine {
     }
 
     /** Subtitle box at the bottom (speaker's name in colour) and, in scene 1, the title at the top — drawn over what is already in the overlay. */
-    private static void drawOverlay(Bitmap b, Canvas c, StoryPlan.Sub sub, String title, boolean vertical) {
+    private static void drawOverlay(Bitmap b, Canvas c, StoryPlan.Sub sub, String title, boolean vertical, boolean lyrics) {
         int w = b.getWidth(), h = b.getHeight();
         TextPaint tp = new TextPaint(Paint.ANTI_ALIAS_FLAG);
         tp.setColor(Color.WHITE);
         tp.setTypeface(Typeface.DEFAULT_BOLD);
         Paint box = new Paint(Paint.ANTI_ALIAS_FLAG);
         box.setColor(0xA6000000);
-        if (sub != null && !sub.text.isEmpty()) {
+        if (lyrics && sub != null && !sub.text.isEmpty()) {
+            // v6.1 bhajan / shayari / wishes / slideshow: big centred lyric card
+            tp.setTextSize(vertical ? w * 0.074f : h * 0.078f);
+            tp.setColor(0xFFFFF3E0);
+            tp.setShadowLayer(6, 0, 3, 0xFF000000);
+            int lw = (int) (w * (vertical ? 0.84f : 0.70f));
+            StaticLayout sl = new StaticLayout(sub.text, tp, lw, Layout.Alignment.ALIGN_CENTER, 1.18f, 0, false);
+            float top = h * (vertical ? 0.56f : 0.58f) - sl.getHeight() / 2f;
+            float pad = tp.getTextSize() * 0.6f;
+            Paint band = new Paint(Paint.ANTI_ALIAS_FLAG);
+            band.setColor(0x8C1A0E05);
+            c.drawRoundRect(new RectF((w - lw) / 2f - pad, top - pad, (w + lw) / 2f + pad, top + sl.getHeight() + pad), pad, pad, band);
+            Paint line = new Paint(Paint.ANTI_ALIAS_FLAG);
+            line.setColor(0xFFFFB74D);
+            line.setStrokeWidth(Math.max(2f, tp.getTextSize() * 0.06f));
+            c.drawLine(w / 2f - lw * 0.18f, top - pad * 0.45f, w / 2f + lw * 0.18f, top - pad * 0.45f, line);
+            c.save();
+            c.translate((w - lw) / 2f, top);
+            sl.draw(c);
+            c.restore();
+            tp.setColor(Color.WHITE);
+        } else if (sub != null && !sub.text.isEmpty()) {
             tp.setTextSize(vertical ? w * 0.056f : h * 0.055f);
             tp.setShadowLayer(4, 0, 2, 0xFF000000);
             int lw = (int) (w * (vertical ? 0.84f : 0.74f));

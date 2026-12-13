@@ -12,8 +12,11 @@ final class Router {
     static final String[] MAKE = {"बनाओ", "बना दो", "बनादो", "बनाइए", "बनाइये", "बनाना", "बना", "बनाएं", "बनाएँ", "banao", "bana do", "banado",
             "banaiye", "banana", "bana", "make", "create", "generate", "तैयार करो", "taiyar karo"};
     static final String[] VIDEO = {"वीडियो", "विडियो", "वीडियोज़", "video", "videos", "vidio", "रील", "reel", "reels", "शॉर्ट्स", "shorts"};
-    static final String[] SHORT_W = {"short", "shorts", "शॉर्ट", "शॉर्ट्स", "छोटा", "छोटी", "chhota", "chota", "रील", "reel", "reels", "9:16", "स्टेटस", "status"};
-    static final String[] LONG_W = {"long", "लंबा", "लम्बा", "लंबी", "bada", "बड़ा", "बडा", "lamba", "16:9", "मिनट", "minute", "minutes", "youtube"};
+    static final String[] SHORT_W = {"short", "shorts", "शॉर्ट", "शॉर्ट्स", "छोटा", "छोटी", "chhota", "chota", "रील", "reel", "reels", "9:16", "9 16", "स्टेटस", "status",
+            "वर्टिकल", "vertical", "इंस्टाग्राम", "instagram", "शॉर्ट्स के लिए"};
+    static final String[] LONG_W = {"long", "लंबा", "लम्बा", "लंबी", "bada", "बड़ा", "बडा", "lamba", "16:9", "16 9", "मिनट", "minute", "minutes", "youtube",
+            "यूट्यूब", "यूट्यूब के लिए", "wide", "चौड़ा", "horizontal", "हॉरिजॉन्टल"};
+    static final String[] SLIDE = {"स्लाइडशो", "स्लाइड शो", "slideshow", "slide show"};
     static final String[] NOTIF = {"नोटिफिकेशन", "नोटिफ़िकेशन", "नोटिफिकेशंस", "notification", "notifications", "मैसेज", "मेसेज", "messages", "message", "msg",
             "संदेश", "मैसेजेस"};
     static final String[] READ = {"पढ़ो", "पढो", "पढ़कर", "पढ़ के", "पढ़ दो", "पढ़िए", "सुनाओ", "सुना दो", "बताओ", "बता दो", "दिखाओ", "padho", "padh do",
@@ -43,9 +46,9 @@ final class Router {
         if (t.isEmpty()) return null;
         boolean question = CommandParser.isQuestionLike(t);
         // "X पर वीडियो बनाओ" — make a video (never "play on YouTube")
-        if (has(t, VIDEO) && has(t, MAKE) && !question) {
+        if ((has(t, VIDEO) || has(t, SLIDE)) && has(t, MAKE) && !question) {
             String fmt = has(t, SHORT_W) ? "short" : has(t, LONG_W) ? "long" : "";
-            String topic = CommandParser.strip(t, VIDEO, MAKE, SHORT_W, LONG_W,
+            String topic = CommandParser.strip(t, VIDEO, MAKE, SHORT_W, LONG_W, new String[]{"के लिए", "ke liye", "वाला", "wala"},
                     new String[]{"एक", "ek", "a", "an", "मेरे लिए", "mere liye", "for me", "पर", "par", "pe", "on", "about", "के बारे में", "ke bare me",
                             "का", "की", "के", "ka", "ki", "ke", "मित्र", "mitra", "please", "प्लीज", "मुझे", "mujhe", "सा", "sa", "वाला", "wala", "वाली"});
             return new CommandParser.Cmd("video", CommandParser.restore(raw, topic), fmt);

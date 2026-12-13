@@ -18,7 +18,8 @@ final class Profile {
     static String callName(Context c) { return p(c).getString(K_CALL, "").trim(); }
     static String googleName(Context c) { return p(c).getString(K_GNAME, ""); }
     static String googleEmail(Context c) { return p(c).getString(K_GEMAIL, ""); }
-    static boolean signedIn(Context c) { return !googleEmail(c).isEmpty(); }
+    /** v6.1: true only with a signed-in Google account — the whole app is locked otherwise (see SignInGate). */
+    static boolean signedIn(Context c) { return UserName.unlocks(googleEmail(c)); }
 
     /** Typed by the user (Settings › आपका खाता, or "मुझे मन्नू कहकर बुलाओ"): wins over the Google name. */
     static void setManual(Context c, String name) {

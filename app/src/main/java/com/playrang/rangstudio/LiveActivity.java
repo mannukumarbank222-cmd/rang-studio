@@ -87,6 +87,7 @@ public class LiveActivity extends Activity implements ActionHandler.Host, LiveSe
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        if (SignInGate.blocked(this)) return; // v6.1: locked until Google sign-in
         prefs = getSharedPreferences("mitra", MODE_PRIVATE);
         WakeService.pause(this, "voice", 0);
         if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(true); setTurnScreenOn(true); }
@@ -692,6 +693,7 @@ public class LiveActivity extends Activity implements ActionHandler.Host, LiveSe
 
     @Override
     protected void onDestroy() {
+        if (actions == null) { super.onDestroy(); return; } // closed by the sign-in gate before it was built
         destroyed = true;
         if (fromWake) WakeGuard.GLOBAL.report(userSpoke, System.currentTimeMillis());
         actions.dispose();

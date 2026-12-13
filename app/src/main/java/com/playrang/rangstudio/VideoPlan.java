@@ -22,6 +22,7 @@ final class VideoPlan {
 
     static final class Spec {
         boolean vertical;
+        boolean shortLen;   // v6.1: 15-60 s (any aspect); otherwise minutes
         int w, h, fps;
         int minSec, maxSec, targetSec, scenes, wordsPerScene;
     }
@@ -43,8 +44,24 @@ final class VideoPlan {
     }
 
     /** Short: 720x1280 (9:16), 15-60 s. Long: 1280x720 (16:9), minutes 2-10. */
-    static Spec spec(boolean shortFmt, int minutes) {
+    static Spec spec(boolean shortFmt, int minutes) { return spec(shortFmt, shortFmt ? 0 : Math.max(2, minutes), false); }
+
+    /**
+     * v6.1: aspect and length chosen separately — 9:16 (720x1280, Shorts/Reels) or 16:9 (1280x720, YouTube); minutes <= 1 means
+     * a short 15-60 s video, otherwise 2-10 minutes. quick = a tiny 3-scene ~15 s video (emulator smoke tests only).
+     */
+    static Spec spec(boolean vertical, int minutes, boolean quick) {
+        Spec s = spec0(minutes <= 1, Math.max(2, minutes));
+        s.vertical = vertical;
+        s.w = vertical ? 720 : 1280;
+        s.h = vertical ? 1280 : 720;
+        if (quick) { s.minSec = 10; s.maxSec = 30; s.targetSec = 15; s.scenes = 3; s.wordsPerScene = 10; s.shortLen = true; }
+        return s;
+    }
+
+    private static Spec spec0(boolean shortFmt, int minutes) {
         Spec s = new Spec();
+        s.shortLen = shortFmt;
         s.vertical = shortFmt;
         s.fps = 24;
         if (shortFmt) {
@@ -180,7 +197,7 @@ final class VideoPlan {
         while (sc.size() > 1 && total(sc) > s.maxSec + 0.01) sc.remove(sc.size() - 1);
         if (!sc.isEmpty() && total(sc) > s.maxSec) sc.get(0).dur = s.maxSec; // one very long scene: cut
         double t = total(sc);
-        if (s.vertical && t < s.minSec && t > 0) {
+        if (s.shortLen && t < s.minSec && t > 0) {
             double k = s.minSec / t;
             for (Scene x : sc) x.dur *= k;
         }

@@ -179,6 +179,11 @@ public class SmokeTest {
     @Test
     public void screens() throws Exception {
         Context c = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        // v6.1: sign-in is mandatory — a test profile unlocks the screens on the CI emulator (no Google account there)
+        c.getSharedPreferences("mitra", Context.MODE_PRIVATE).edit()
+                .putString("google_email", "smoke@test.local").putString("google_name", "Smoke").apply();
+        c.startActivity(new Intent(c, CallActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        shot(c, "8_call.png");
         c.startActivity(new Intent(c, VideoMakerActivity.class).putExtra(VideoMakerActivity.EXTRA_TOPIC, "ताजमहल").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         shot(c, "4_video_maker.png");
         c.startActivity(new Intent(c, AgentSetupActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));

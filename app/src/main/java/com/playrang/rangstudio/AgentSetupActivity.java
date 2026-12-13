@@ -34,6 +34,7 @@ public class AgentSetupActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        if (SignInGate.blocked(this)) return; // v6.1: locked until Google sign-in
         Ui.init(this);
         Ui.window(this);
         prefs = getSharedPreferences("mitra", MODE_PRIVATE);
