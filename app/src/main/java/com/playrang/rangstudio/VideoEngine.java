@@ -645,8 +645,10 @@ final class VideoEngine {
         }
         picsLeftSec = 0;
 
-        // 4) photos fill the rest (waits at most ~40 s for downloads still running)
-        long photoEnd = System.currentTimeMillis() + 40000;
+        // 4) photos fill the rest (waits ~40 s plus 1.5 s per photo still pending, for downloads still running)
+        int pending = 0;
+        for (int idx = 0; idx < n; idx++) if (photo[idx] != null && src[idx] == null && !photo[idx].isDone()) pending++;
+        long photoEnd = System.currentTimeMillis() + 40000 + 1500L * pending;
         for (int idx = 0; idx < n; idx++) {
             if (photo[idx] == null) continue;
             if (src[idx] != null) { photo[idx].cancel(true); continue; }
