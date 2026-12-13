@@ -248,7 +248,7 @@ final class VideoEngine {
                 reply = AiClient.complete(StoryPlan.SYSTEM, StoryPlan.prompt(topic, spec, storyHint, from, count, st, summary.toString()),
                         key, model, null, true, 75000);
                 if (reply != null && StoryPlan.obj(reply) == null && VideoPlan.parseScenes(reply).isEmpty()) reply = null;
-                if (reply == null) Thread.sleep(1500);
+                if (reply == null) Thread.sleep(6000); // free engines are often briefly rate-limited
             }
             int before = st.scenes.size();
             int got = reply == null ? 0 : StoryPlan.parseInto(reply, st);

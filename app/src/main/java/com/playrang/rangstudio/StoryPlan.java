@@ -547,15 +547,20 @@ final class StoryPlan {
             st.chars.add(new Character("meena", "मीना", "Meena", "female", 10, "two braids, bright eyes", "pink frock with white dots"));
             st.chars.add(new Character("dadi", "दादी", "Dadi", "female", 70, "kind face, white hair in a bun, round glasses", "white saree with a red border"));
             String[][] sc = {
-                    {"village", "day", "narrator|एक छोटे से गाँव में राजू और मीना रहते थे।", "raju|मीना, आज दादी हमें " + topic + " के बारे में बताएँगी!", "happy"},
-                    {"house", "day", "meena|सच में? चलो जल्दी दादी के पास चलते हैं!", "", "walk"},
-                    {"room", night ? "night" : "day", "dadi|बच्चो, आओ बैठो। आज मैं तुम्हें एक अनोखी कहानी सुनाती हूँ।", "", "talk"},
-                    {place, night ? "night" : "day", "narrator|दादी ने कहानी शुरू की — " + topic + "।", "raju|फिर क्या हुआ दादी?", "surprised"},
-                    {place, night ? "night" : "day", "dadi|जो डर के आगे हिम्मत रखता है, सच उसी को दिखता है।", "meena|मुझे भी हिम्मत वाली बनना है!", "think"},
-                    {"village", "day", "narrator|उस दिन राजू और मीना ने सीखा कि हिम्मत और सच्चाई सबसे बड़ी ताक़त है।", "raju|धन्यवाद दादी!", "happy"}};
+                    {"village", "day", "narrator|एक छोटे से गाँव में राजू और मीना रहते थे।", "raju|मीना, आज दादी हमें " + topic + " के बारे में बताएँगी!", "happy",
+                            "Raju and Meena chatting happily in a sunny Indian village lane"},
+                    {"house", "day", "meena|सच में? चलो जल्दी दादी के पास चलते हैं!", "", "walk", "Meena and Raju running excitedly towards a small village house"},
+                    {"room", night ? "night" : "day", "dadi|बच्चो, आओ बैठो। आज मैं तुम्हें एक अनोखी कहानी सुनाती हूँ।", "", "talk",
+                            "Dadi sitting on a wooden cot telling a story to Raju in a cosy room lit by a lamp"},
+                    {place, night ? "night" : "day", "narrator|दादी ने कहानी शुरू की — " + topic + "।", "raju|फिर क्या हुआ दादी?", "surprised",
+                            "Raju and Meena looking amazed at a mysterious old " + place + ", wide shot"},
+                    {place, night ? "night" : "day", "dadi|जो डर के आगे हिम्मत रखता है, सच उसी को दिखता है।", "meena|मुझे भी हिम्मत वाली बनना है!", "think",
+                            "Dadi raising a finger wisely while Meena listens thoughtfully, close-up"},
+                    {"village", "day", "narrator|उस दिन राजू और मीना ने सीखा कि हिम्मत और सच्चाई सबसे बड़ी ताक़त है।", "raju|धन्यवाद दादी!", "happy",
+                            "Raju and Meena waving happily in the village at golden sunset"}};
             for (String[] r : sc) {
                 VideoPlan.Scene s = new VideoPlan.Scene();
-                s.setting = r[0]; s.time = r[1]; s.action = r[4];
+                s.setting = r[0]; s.time = r[1]; s.action = r[4]; s.prompt = r[5];
                 for (int k = 2; k <= 3; k++) {
                     if (r[k].isEmpty()) continue;
                     String[] p = r[k].split("\\|", 2);

@@ -101,6 +101,9 @@ public class StoryPlanTest {
             assertFalse(s.setting.isEmpty());
         }
         assertTrue(st.scenes.get(3).setting.equals("haveli"));
+        java.util.Set<String> prompts = new HashSet<>();
+        for (VideoPlan.Scene s : st.scenes) prompts.add(StoryPlan.imagePrompt(st, s, true));
+        assertEquals(st.scenes.size(), prompts.size());          // no two scenes get the same AI picture
         StoryPlan.Story f = StoryPlan.offline("योग के फायदे", false);
         assertEquals(1, f.chars.size());
         assertEquals("meera", f.scenes.get(0).lines.get(0).who);
