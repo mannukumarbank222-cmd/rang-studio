@@ -59,6 +59,9 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -77,6 +80,7 @@ final class VideoEngine {
     static final class Result {
         Uri uri; File file; String title; double seconds; String credits; int aiImages, photos, cards;
         String summary = "", sources = "", description = ""; Uri descUri; String descName = "";
+        String timing = ""; // v6.0: where the time went (shown after the video is ready)
     }
 
     private final Context ctx;
@@ -85,10 +89,10 @@ final class VideoEngine {
     private final Progress prog;
     final AtomicBoolean cancelled = new AtomicBoolean();
     private File dir;
-    private boolean geminiImagesOff;
+    private volatile boolean geminiImagesOff;
     private String geminiImageModel;      // detected once: a Gemini model that can return images with this key
     private String polliKey;              // optional Pollinations key (Settings): no 45 s wait
-    private long polliNext;               // earliest time the next free Pollinations request may go out
+    private volatile long polliNext;               // earliest time the next free Pollinations request may go out
     private StoryPlan.Story story;
     private long started;
     private List<android.speech.tts.Voice> hiVoices;
@@ -118,113 +122,207 @@ final class VideoEngine {
 
     private double encodeFactor = 0.9;    // seconds of work per second of video (refined while encoding)
 
+    // v6.0: voices and pictures are made at the same time; one status line shows both
+    private volatile int voiceDone, voiceTotal, picDone, picTotal;
+    private volatile String picNote = "";
+    private volatile long picsLeftSec;
+
+    private void both() {
+        String v = voiceTotal > 0 && voiceDone < voiceTotal ? "🎙️ आवाज़ें " + Math.min(voiceDone + 1, voiceTotal) + "/" + voiceTotal : "🎙️ आवाज़ें तैयार ✓";
+        String pi = picTotal <= 0 ? "" : picDone >= picTotal ? "🖼️ चित्र तैयार ✓" : picNote.isEmpty() ? "🖼️ चित्र " + Math.min(picDone + 1, picTotal) + "/" + picTotal : picNote;
+        double left = Math.max(picsLeftSec, (voiceTotal - voiceDone) * 1.2) + (story == null ? 0 : VideoPlan.total(story.scenes) * encodeFactor);
+        p(VideoPlan.combinedPct(voiceDone, voiceTotal, picDone, picTotal), v + (pi.isEmpty() ? "" : "\n" + pi) + eta(left));
+    }
+
+    /** Mixed narration + music, AAC-encoded (v6.0: made on its own thread while pictures are still coming). */
+    static final class AudioOut {
+        MediaFormat fmt;
+        final List<byte[]> data = new ArrayList<>();
+        final List<MediaCodec.BufferInfo> info = new ArrayList<>();
+    }
+
+    static final String[] STAGES = {"कहानी", "आवाज़", "चित्र", "संगीत", "वीडियो", "सेव"};
+
     Result make(String topic, boolean shortFmt, int minutes, boolean music, boolean aiImages) throws Exception {
         started = System.currentTimeMillis();
+        long[] ms = new long[STAGES.length];
         VideoPlan.Spec spec = VideoPlan.spec(shortFmt, minutes);
         dir = new File(ctx.getCacheDir(), "video");
         deleteAll(dir);
         dir.mkdirs();
-
-        // 1) plan: title, kind, style, characters, scenes with speaker lines and English image prompts
-        p(2, "✍️ कहानी और दृश्य लिख रहा हूँ…" + eta(spec.targetSec * encodeFactor + 60));
-        StoryPlan.Story st = plan(topic, spec);
-        story = st;
-        List<VideoPlan.Scene> scenes = st.scenes;
-        String title = st.title;
-        check();
-
-        // 2) narration: every line with its speaker's voice
-        int n = scenes.size();
-        int rate = 0;
-        List<short[]> voice = new ArrayList<>();
-        int lines = 0;
-        for (VideoPlan.Scene s : scenes) lines += Math.max(1, s.lines.size());
-        int doneLines = 0;
-        prepareVoices();
-        for (int i = 0; i < n; i++) {
+        ExecutorService work = Executors.newCachedThreadPool();
+        try {
+            // 1) plan: title, kind, style, characters, scenes with speaker lines and English image prompts
+            long t0 = System.currentTimeMillis();
+            p(2, "✍️ कहानी और दृश्य लिख रहा हूँ…" + eta(spec.targetSec * encodeFactor + 60));
+            StoryPlan.Story st = plan(topic, spec, work);
+            story = st;
+            List<VideoPlan.Scene> scenes = st.scenes;
+            String title = st.title;
+            ms[0] = System.currentTimeMillis() - t0;
             check();
-            VideoPlan.Scene s = scenes.get(i);
-            List<short[]> parts = new ArrayList<>();
-            double[] sec = new double[s.lines.size()];
-            for (int k = 0; k < s.lines.size(); k++) {
-                StoryPlan.Line l = s.lines.get(k);
-                p(8 + doneLines * 22 / Math.max(1, lines), "🎙️ आवाज़ें रिकॉर्ड कर रहा हूँ… (" + (doneLines + 1) + "/" + lines + ")"
-                        + eta((lines - doneLines) * 1.5 + n * 3 + spec.targetSec * encodeFactor));
-                File wav = new File(dir, "s" + i + "_" + k + ".wav");
-                short[] pcm = null;
-                int[] sr = {0};
-                if (synth(l.text, wav, st.find(l.who), st)) pcm = readWav(wav, sr);
-                if (pcm == null) pcm = new short[0];
-                if (rate == 0 && sr[0] > 0) rate = sr[0];
-                if (rate > 0 && sr[0] > 0 && sr[0] != rate) pcm = resample(pcm, sr[0], rate);
-                parts.add(pcm);
-                wav.delete();
-                doneLines++;
+
+            // 2) v6.0: pictures start NOW on their own thread (AI waits / photo downloads overlap the narration)
+            t0 = System.currentTimeMillis();
+            final Result res = new Result();
+            final StringBuilder credits = new StringBuilder();
+            final List<VideoPlan.Scene> picScenes = new ArrayList<>(scenes); // fit() may drop scenes from the live list
+            picTotal = picScenes.size();
+            Future<?> pics = work.submit(() -> {
+                try { pictures(st, picScenes, spec, aiImages, credits, res, work); }
+                catch (InterruptedException e) { throw new RuntimeException(e); }
+                catch (Throwable e) { // never lose the video for a picture problem: the rest become cartoon scenes
+                    for (VideoPlan.Scene x : picScenes) if (x.img == null) x.source = StoryPlan.SRC_CARTOON;
+                }
+                picDone = picTotal;
+                return null;
+            });
+
+            // 3) narration: every line with its speaker's voice (phone TTS, one engine → one line at a time)
+            int n = scenes.size();
+            int rate = 0;
+            List<short[]> voice = new ArrayList<>();
+            int lines = 0;
+            for (VideoPlan.Scene sc : scenes) lines += Math.max(1, sc.lines.size());
+            voiceTotal = lines;
+            voiceDone = 0;
+            prepareVoices();
+            for (int i = 0; i < n; i++) {
+                check();
+                VideoPlan.Scene sc = scenes.get(i);
+                List<short[]> parts = new ArrayList<>();
+                double[] sec = new double[sc.lines.size()];
+                for (int k = 0; k < sc.lines.size(); k++) {
+                    StoryPlan.Line l = sc.lines.get(k);
+                    both();
+                    File wav = new File(dir, "s" + i + "_" + k + ".wav");
+                    short[] pcm = null;
+                    int[] sr = {0};
+                    if (synth(l.text, wav, st.find(l.who), st)) pcm = readWav(wav, sr);
+                    // v6.0: a line that failed with the character's voice is tried once more with the default voice
+                    if (pcm == null || pcm.length == 0) { wav.delete(); if (synth(l.text, wav, null, st)) pcm = readWav(wav, sr); }
+                    if (rate == 0 && sr[0] > 0) rate = sr[0];
+                    if (pcm == null || pcm.length == 0) pcm = new short[(int) (VideoPlan.silenceFor(l.text) * (rate == 0 ? 24000 : rate))];
+                    if (rate > 0 && sr[0] > 0 && sr[0] != rate) pcm = resample(pcm, sr[0], rate);
+                    parts.add(pcm);
+                    wav.delete();
+                    voiceDone++;
+                }
+                int r = rate == 0 ? 24000 : rate;
+                int gap = (int) (StoryPlan.LINE_GAP * r);
+                int total = 0;
+                for (int k = 0; k < parts.size(); k++) { total += parts.get(k).length; if (k + 1 < parts.size()) total += gap; }
+                short[] all = new short[total];
+                int at = 0;
+                for (int k = 0; k < parts.size(); k++) {
+                    short[] pp = parts.get(k);
+                    System.arraycopy(pp, 0, all, at, pp.length);
+                    sec[k] = pp.length / (double) r;
+                    at += pp.length + (k + 1 < parts.size() ? gap : 0);
+                }
+                StoryPlan.layoutLines(sc.lines, sec);
+                voice.add(all);
             }
-            int r = rate == 0 ? 24000 : rate;
-            int gap = (int) (StoryPlan.LINE_GAP * r);
-            int total = 0;
-            for (int k = 0; k < parts.size(); k++) { total += parts.get(k).length; if (k + 1 < parts.size()) total += gap; }
-            short[] all = new short[total];
-            int at = 0;
-            for (int k = 0; k < parts.size(); k++) {
-                short[] pp = parts.get(k);
-                System.arraycopy(pp, 0, all, at, pp.length);
-                sec[k] = pp.length / (double) r;
-                at += pp.length + (k + 1 < parts.size() ? gap : 0);
+            resetVoice();
+            if (rate == 0) rate = 24000;
+            for (int i = 0; i < n; i++) {
+                scenes.get(i).narr = voice.get(i).length / (double) rate;
+                scenes.get(i).env = StoryPlan.envelope(voice.get(i), rate);
             }
-            StoryPlan.layoutLines(s.lines, sec);
-            voice.add(all);
+            VideoPlan.fit(scenes, spec);
+            while (voice.size() > scenes.size()) voice.remove(voice.size() - 1);
+            ms[1] = System.currentTimeMillis() - t0;
+            both();
+            check();
+
+            // 4) v6.0: sound track mixed + AAC-encoded in parallel while the last pictures arrive
+            final int fRate = rate;
+            final double totalSec = VideoPlan.total(scenes);
+            final List<VideoPlan.Scene> fScenes = new ArrayList<>(scenes);
+            final long[] audioMs = {0};
+            Future<AudioOut> audio = work.submit(() -> {
+                long a0 = System.currentTimeMillis();
+                File pcmFile = new File(dir, "mix.pcm");
+                mix(fScenes, voice, fRate, totalSec, music, pcmFile);
+                AudioOut ao = new AudioOut();
+                ao.fmt = encodeAudio(pcmFile, fRate, ao.data, ao.info);
+                pcmFile.delete();
+                audioMs[0] = System.currentTimeMillis() - a0;
+                return ao;
+            });
+
+            long w0 = System.currentTimeMillis();
+            while (!pics.isDone()) { check(); both(); Thread.sleep(500); }
+            try { pics.get(); } catch (java.util.concurrent.ExecutionException e) { if (e.getCause() instanceof RuntimeException && e.getCause().getCause() instanceof InterruptedException) throw (InterruptedException) e.getCause().getCause(); }
+            ms[2] = Math.max(0, System.currentTimeMillis() - w0); // extra time spent waiting for pictures after the voices
+            for (VideoPlan.Scene x : scenes) if (x.source == null || x.source.isEmpty()) { x.img = null; x.source = StoryPlan.SRC_CARTOON; }
+            recount(scenes, res);
+            if (res.aiImages > 0) credits.append("AI चित्र: ").append(res.aiImages).append(" (Pollinations.ai / Gemini)\n");
+            check();
+
+            p(59, "🎵 आवाज़ और संगीत मिला रहा हूँ…" + eta(totalSec * encodeFactor));
+            AudioOut ao;
+            try { ao = audio.get(); }
+            catch (java.util.concurrent.ExecutionException e) {
+                Throwable c = e.getCause();
+                if (cancelled.get()) throw new InterruptedException("cancelled");
+                throw c instanceof Exception ? (Exception) c : new IllegalStateException("audio");
+            }
+            ms[3] = audioMs[0];
+            voice.clear();
+            check();
+
+            // 5) encode (v6.0: next scene's picture prepared on a worker thread; on an encoder error, one retry at a smaller size)
+            t0 = System.currentTimeMillis();
+            File out = new File(dir, "out.mp4");
+            try {
+                encode(scenes, spec, title, ao, out, totalSec, false, work);
+            } catch (InterruptedException e) {
+                throw e;
+            } catch (Exception e) {
+                if (cancelled.get()) throw new InterruptedException("cancelled");
+                p(62, "⚠️ इस फ़ोन के एन्कोडर में दिक्कत आई — छोटे साइज़ में फिर बना रहा हूँ…");
+                out.delete();
+                encode(scenes, spec, title, ao, out, totalSec, true, work);
+            }
+            ms[4] = System.currentTimeMillis() - t0;
+            check();
+
+            // 6) save to Movies/Mitra + description file
+            t0 = System.currentTimeMillis();
+            p(99, "💾 गैलरी में सेव कर रहा हूँ…");
+            res.title = title;
+            res.seconds = totalSec;
+            res.credits = credits.toString().trim();
+            res.summary = StoryPlan.sourceSummary(scenes);
+            res.sources = StoryPlan.sourcesText(scenes);
+            String name = VideoPlan.fileName(title);
+            res.uri = save(out, name);
+            res.file = out;
+            res.description = description(topic, st, res);
+            res.descName = name.replace(".mp4", ".txt");
+            try { res.descUri = saveText(res.descName, res.description); } catch (Exception ignored) { }
+            ms[5] = System.currentTimeMillis() - t0;
+            res.timing = VideoPlan.timing(STAGES, ms, System.currentTimeMillis() - started);
+            android.util.Log.i("MitraVideo", res.timing);
+            p(100, "✅ वीडियो तैयार!");
+            return res;
+        } finally {
+            work.shutdownNow();
         }
-        resetVoice();
-        if (rate == 0) rate = 24000;
-        for (int i = 0; i < n; i++) {
-            scenes.get(i).narr = voice.get(i).length / (double) rate;
-            scenes.get(i).env = StoryPlan.envelope(voice.get(i), rate);
+    }
+
+    private static void recount(List<VideoPlan.Scene> scenes, Result res) {
+        res.aiImages = 0; res.photos = 0; res.cards = 0;
+        for (VideoPlan.Scene x : scenes) {
+            if (x.img == null) res.cards++;
+            else if (x.source != null && x.source.startsWith("AI")) res.aiImages++;
+            else res.photos++;
         }
-        VideoPlan.fit(scenes, spec);
-        while (voice.size() > scenes.size()) voice.remove(voice.size() - 1);
-        n = scenes.size();
-        check();
-
-        // 3) pictures
-        Result res = new Result();
-        StringBuilder credits = new StringBuilder();
-        pictures(st, spec, aiImages, credits, res);
-        check();
-
-        // 4) sound track
-        p(59, "🎵 आवाज़ और संगीत मिला रहा हूँ…" + eta(VideoPlan.total(scenes) * encodeFactor));
-        double totalSec = VideoPlan.total(scenes);
-        File pcmFile = new File(dir, "mix.pcm");
-        mix(scenes, voice, rate, totalSec, music, pcmFile);
-        voice.clear();
-        check();
-
-        // 5) encode
-        File out = new File(dir, "out.mp4");
-        encode(scenes, spec, title, rate, pcmFile, out, totalSec);
-        check();
-
-        // 6) save to Movies/Mitra + description file
-        p(99, "💾 गैलरी में सेव कर रहा हूँ…");
-        res.title = title;
-        res.seconds = totalSec;
-        res.credits = credits.toString().trim();
-        res.summary = StoryPlan.sourceSummary(scenes);
-        res.sources = StoryPlan.sourcesText(scenes);
-        String name = VideoPlan.fileName(title);
-        res.uri = save(out, name);
-        res.file = out;
-        res.description = description(topic, st, res);
-        res.descName = name.replace(".mp4", ".txt");
-        try { res.descUri = saveText(res.descName, res.description); } catch (Exception ignored) { }
-        p(100, "✅ वीडियो तैयार!");
-        return res;
     }
 
     // ------------------------------------------------------------------ planning
-    private StoryPlan.Story plan(String topic, VideoPlan.Spec spec) throws InterruptedException {
+    private StoryPlan.Story plan(String topic, VideoPlan.Spec spec, ExecutorService work) throws InterruptedException {
         boolean storyHint = StoryPlan.looksLikeStory(topic);
         StoryPlan.Story st = new StoryPlan.Story();
         if (VideoPlan.looksLikeScript(topic)) {
@@ -238,23 +336,38 @@ final class VideoEngine {
             StoryPlan.normalize(st, topic);
             return st;
         }
-        int batch = 12;
+        List<int[]> parts = VideoPlan.batches(spec.scenes, 12);
         StringBuilder summary = new StringBuilder();
-        for (int from = 0; from < spec.scenes; from += batch) {
-            check();
-            int count = Math.min(batch, spec.scenes - from);
-            String reply = null;
-            for (int attempt = 0; attempt < 2 && reply == null; attempt++) {
-                reply = AiClient.complete(StoryPlan.SYSTEM, StoryPlan.prompt(topic, spec, storyHint, from, count, st, summary.toString()),
-                        key, model, null, true, 75000);
-                if (reply != null && StoryPlan.obj(reply) == null && VideoPlan.parseScenes(reply).isEmpty()) reply = null;
-                if (reply == null) Thread.sleep(6000); // free engines are often briefly rate-limited
+        // first batch alone: it fixes the title, the style and the character sheet
+        String first = planCall(topic, spec, storyHint, parts.get(0)[0], parts.get(0)[1], st, "");
+        int got = first == null ? 0 : StoryPlan.parseInto(first, st);
+        if (got > 0 && parts.size() > 1) {
+            for (VideoPlan.Scene x : st.scenes) if (summary.length() < 1500) summary.append(firstWords(x.text, 12)).append(" … ");
+            p(5, "✍️ कहानी और दृश्य लिख रहा हूँ… (" + st.scenes.size() + "/" + spec.scenes + " दृश्य) — बाकी हिस्से साथ-साथ");
+            // v6.0 speed: the remaining batches are written in parallel (2 at a time), then added in order
+            final String sum = summary.toString();
+            List<Future<String>> fs = new ArrayList<>();
+            final java.util.concurrent.Semaphore gate = new java.util.concurrent.Semaphore(2);
+            for (int b = 1; b < parts.size(); b++) {
+                final int from = parts.get(b)[0], count = parts.get(b)[1];
+                final String prompt = StoryPlan.prompt(topic, spec, storyHint, from, count, st, sum);
+                fs.add(work.submit(() -> {
+                    gate.acquire();
+                    try { return planReply(prompt); } finally { gate.release(); }
+                }));
             }
-            int before = st.scenes.size();
-            int got = reply == null ? 0 : StoryPlan.parseInto(reply, st);
-            if (got == 0) break;
-            for (int i = before; i < st.scenes.size(); i++) if (summary.length() < 1500) summary.append(firstWords(st.scenes.get(i).text, 12)).append(" … ");
-            p(2 + Math.min(6, st.scenes.size() * 6 / spec.scenes), "✍️ कहानी और दृश्य लिख रहा हूँ… (" + st.scenes.size() + "/" + spec.scenes + " दृश्य)");
+            for (int b = 1; b < parts.size(); b++) {
+                String reply;
+                try { reply = fs.get(b - 1).get(); } catch (java.util.concurrent.ExecutionException e) { reply = null; }
+                check();
+                if (reply == null) { // one more try, alone, with what is written so far
+                    StringBuilder now = new StringBuilder();
+                    for (VideoPlan.Scene x : st.scenes) if (now.length() < 1500) now.append(firstWords(x.text, 12)).append(" … ");
+                    reply = planCall(topic, spec, storyHint, parts.get(b)[0], parts.get(b)[1], st, now.toString());
+                }
+                if (reply == null || StoryPlan.parseInto(reply, st) == 0) break;
+                p(2 + Math.min(6, st.scenes.size() * 6 / spec.scenes), "✍️ कहानी और दृश्य लिख रहा हूँ… (" + st.scenes.size() + "/" + spec.scenes + " दृश्य)");
+            }
         }
         if (st.scenes.isEmpty()) {
             p(8, "AI से स्क्रिप्ट नहीं मिली — फ़ोन पर ही किरदारों वाली छोटी कहानी बना रहा हूँ।");
@@ -263,6 +376,24 @@ final class VideoEngine {
         if (storyHint) st.kind = "story";
         StoryPlan.normalize(st, topic);
         return st;
+    }
+
+    /** One planner request with one retry (free engines are often briefly rate-limited). @return a usable reply or null */
+    private String planCall(String topic, VideoPlan.Spec spec, boolean storyHint, int from, int count, StoryPlan.Story st, String summary) throws InterruptedException {
+        String prompt = StoryPlan.prompt(topic, spec, storyHint, from, count, st, summary);
+        for (int attempt = 0; attempt < 2; attempt++) {
+            check();
+            String r = planReply(prompt);
+            if (r != null) return r;
+            if (attempt == 0) Thread.sleep(4000);
+        }
+        return null;
+    }
+
+    private String planReply(String prompt) {
+        String r = AiClient.complete(StoryPlan.SYSTEM, prompt, key, model, null, true, 75000);
+        if (r != null && StoryPlan.obj(r) == null && VideoPlan.parseScenes(r).isEmpty()) r = null;
+        return r;
     }
 
     /** For a user-written script: one AI call for characters, style and an English picture per scene. */
@@ -421,59 +552,143 @@ final class VideoEngine {
 
     // ------------------------------------------------------------------ pictures
     /**
-     * One picture per scene. AI pictures go scene by scene in {@link StoryPlan#spreadOrder} (first, last, middles) until
-     * the time budget ends — the free Pollinations service allows ~1 picture per 45 s per phone. Facts may use real
-     * photos (Wikimedia, Openverse). Every scene without a picture becomes an illustrated cartoon scene with the
-     * story's characters (drawn while encoding), so nothing is ever a bare text card.
+     * One picture per scene (v6.0: runs on its own thread while the voices are recorded).
+     * <ol>
+     *   <li>the on-disk cache, for every scene at once (no network);</li>
+     *   <li>facts videos: real photos (Wikimedia, Openverse) for the other scenes are fetched 3 at a time in the
+     *       background — they fill whatever the AI does not reach;</li>
+     *   <li>AI pictures in {@link StoryPlan#spreadOrder} (first, last, middles) until the time budget ends: 3 at a time
+     *       with a Pollinations key or a Gemini key that can draw; the free Pollinations tier allows ~1 picture per 45 s,
+     *       so there they go one by one.</li>
+     * </ol>
+     * Every scene left without a picture becomes an illustrated cartoon scene with the story's characters.
      */
-    private void pictures(StoryPlan.Story st, VideoPlan.Spec spec, boolean ai, StringBuilder credits, Result res) throws InterruptedException {
-        List<VideoPlan.Scene> sc = st.scenes;
+    private void pictures(StoryPlan.Story st, List<VideoPlan.Scene> sc, VideoPlan.Spec spec, boolean ai, StringBuilder credits, Result res,
+                          ExecutorService work) throws InterruptedException {
         int n = sc.size();
         boolean storyMode = st.story();
-        long now = System.currentTimeMillis();
         long budget = !ai ? 0 : polliKey != null ? 9 * 60000L : spec.vertical ? 200000L : 420000L;
-        long end = now + budget;
+        final long end = System.currentTimeMillis() + budget;
         List<Integer> order = StoryPlan.spreadOrder(n);
-        int done = 0;
         int[] rs = StoryPlan.requestSize(spec.vertical);
-        String topicEn = "";
-        for (int idx : order) {
-            check();
+        final String[] src = new String[n];
+        final String[] credit = new String[n];
+        final java.util.concurrent.atomic.AtomicInteger done = new java.util.concurrent.atomic.AtomicInteger();
+
+        // 1) cache
+        if (ai) for (int idx : order) {
             VideoPlan.Scene s = sc.get(idx);
             File img = new File(dir, "i" + idx + ".jpg");
-            String prompt = StoryPlan.imagePrompt(st, s, spec.vertical);
-            int seed = StoryPlan.seedFor(st, s);
-            double left = Math.max(0, (end - System.currentTimeMillis()) / 1000.0);
-            p(30 + done * 28 / Math.max(1, n), "🖼️ दृश्य " + (done + 1) + "/" + n + " का चित्र…" + eta((ai ? left : 0) + VideoPlan.total(sc) * encodeFactor));
-            String src = null;
-            String[] credit = {""};
-            if (ai) {
-                String cached = fromCache(prompt, rs[0], rs[1], seed, img);
-                if (cached != null) src = cached + StoryPlan.SRC_CACHE;
-                if (src == null && !geminiImagesOff && key.length() > 10 && geminiImage(prompt, img)) { src = StoryPlan.SRC_GEMINI; toCache(prompt, rs[0], rs[1], seed, img, src); }
-                if (src == null && System.currentTimeMillis() < end && pollinations(prompt, rs[0], rs[1], seed, img, end, done + 1, n)) {
-                    src = StoryPlan.SRC_POLLI;
-                    toCache(prompt, rs[0], rs[1], seed, img, src);
+            String cached = fromCache(StoryPlan.imagePrompt(st, s, spec.vertical), rs[0], rs[1], StoryPlan.seedFor(st, s), img);
+            if (cached != null) { src[idx] = cached + StoryPlan.SRC_CACHE; done.incrementAndGet(); }
+        }
+        picDone = done.get();
+
+        // 2) facts: photos in the background, 3 at a time (scenes the AI reaches last are fetched first)
+        final Future<?>[] photo = new Future<?>[n];
+        final String[] photoSrc = new String[n];
+        if (!storyMode) {
+            final java.util.concurrent.Semaphore three = new java.util.concurrent.Semaphore(3);
+            for (int k = order.size() - 1; k >= 0; k--) {
+                final int idx = order.get(k);
+                if (src[idx] != null) continue;
+                final VideoPlan.Scene s = sc.get(idx);
+                photo[idx] = work.submit(() -> {
+                    three.acquire();
+                    try {
+                        if (cancelled.get()) return null;
+                        File f = new File(dir, "p" + idx + ".jpg");
+                        String q = StoryPlan.keywords(s, "");
+                        String[] c = {""};
+                        if (!q.isEmpty() && wikimedia(q, f, c)) photoSrc[idx] = StoryPlan.SRC_WIKI;
+                        else if (!q.isEmpty() && openverse(q, f, c)) photoSrc[idx] = StoryPlan.SRC_OPENVERSE;
+                        credit[idx] = c[0];
+                    } finally { three.release(); }
+                    return null;
+                });
+            }
+        }
+
+        // 3) AI pictures
+        if (ai) {
+            boolean geminiCan = !geminiImagesOff && key.length() > 10 && geminiModelForImages() != null;
+            boolean parallel = polliKey != null || geminiCan;
+            List<Integer> todo = new ArrayList<>();
+            for (int idx : order) if (src[idx] == null) todo.add(idx);
+            if (parallel) {
+                // keyed services: 3 pictures at a time
+                List<Future<?>> fs = new ArrayList<>();
+                final java.util.concurrent.Semaphore three = new java.util.concurrent.Semaphore(3);
+                for (final int idx : todo) {
+                    fs.add(work.submit(() -> {
+                        three.acquire();
+                        try {
+                            if (cancelled.get() || System.currentTimeMillis() > end) return null;
+                            String got = aiPicture(st, sc.get(idx), idx, spec, rs, end, done.get() + 1, n);
+                            if (got != null) { src[idx] = got; picDone = done.incrementAndGet(); }
+                        } finally { three.release(); }
+                        return null;
+                    }));
+                }
+                for (Future<?> f : fs) {
+                    while (!f.isDone()) { check(); picsLeftSec = Math.max(0, (end - System.currentTimeMillis()) / 1000); Thread.sleep(300); }
+                }
+            } else {
+                for (int idx : todo) {
+                    check();
+                    if (System.currentTimeMillis() > end) break;
+                    picsLeftSec = Math.max(0, (end - System.currentTimeMillis()) / 1000);
+                    String got = aiPicture(st, sc.get(idx), idx, spec, rs, end, done.get() + 1, n);
+                    if (got != null) { src[idx] = got; picDone = done.incrementAndGet(); }
                 }
             }
-            if (src == null && !storyMode) {
-                String q = StoryPlan.keywords(s, topicEn);
-                if (!q.isEmpty() && wikimedia(q, img, credit)) src = StoryPlan.SRC_WIKI;
-                else if (!q.isEmpty() && openverse(q, img, credit)) src = StoryPlan.SRC_OPENVERSE;
+        }
+        picsLeftSec = 0;
+
+        // 4) photos fill the rest (waits at most ~40 s for downloads still running)
+        long photoEnd = System.currentTimeMillis() + 40000;
+        for (int idx = 0; idx < n; idx++) {
+            if (photo[idx] == null) continue;
+            if (src[idx] != null) { photo[idx].cancel(true); continue; }
+            try { photo[idx].get(Math.max(1, photoEnd - System.currentTimeMillis()), java.util.concurrent.TimeUnit.MILLISECONDS); }
+            catch (java.util.concurrent.TimeoutException e) { photo[idx].cancel(true); }
+            catch (java.util.concurrent.ExecutionException ignored) { }
+            if (photoSrc[idx] != null) {
+                File f = new File(dir, "p" + idx + ".jpg"), img = new File(dir, "i" + idx + ".jpg");
+                if (f.renameTo(img) || img.exists()) { src[idx] = photoSrc[idx]; picDone = done.incrementAndGet(); }
             }
-            if (src != null) {
-                s.img = img.getAbsolutePath();
-                s.source = src;
-                if (!credit[0].isEmpty() && credits.indexOf(credit[0]) < 0) credits.append(credit[0]).append('\n');
-                if (src.startsWith("AI")) res.aiImages++; else res.photos++;
+        }
+
+        // 5) assign
+        for (int idx = 0; idx < n; idx++) {
+            VideoPlan.Scene s = sc.get(idx);
+            if (src[idx] != null) {
+                s.img = new File(dir, "i" + idx + ".jpg").getAbsolutePath();
+                s.source = src[idx];
+                String c = credit[idx];
+                if (c != null && !c.isEmpty() && !src[idx].startsWith("AI")) synchronized (credits) { if (credits.indexOf(c) < 0) credits.append(c).append('\n'); }
             } else {
                 s.img = null;
                 s.source = StoryPlan.SRC_CARTOON;
-                res.cards++;
             }
-            done++;
         }
-        if (res.aiImages > 0) credits.append("AI चित्र: ").append(res.aiImages).append(" (Pollinations.ai / Gemini)\n");
+        picNote = "";
+    }
+
+    /** One AI picture: Gemini (if the key can draw), else Pollinations. @return its source label, or null */
+    private String aiPicture(StoryPlan.Story st, VideoPlan.Scene s, int idx, VideoPlan.Spec spec, int[] rs, long end, int num, int total) throws InterruptedException {
+        File img = new File(dir, "i" + idx + ".jpg");
+        String prompt = StoryPlan.imagePrompt(st, s, spec.vertical);
+        int seed = StoryPlan.seedFor(st, s);
+        if (!geminiImagesOff && key.length() > 10) {
+            File tmp = new File(dir, "g" + idx + ".jpg");
+            if (geminiImage(prompt, tmp) && tmp.renameTo(img)) { toCache(prompt, rs[0], rs[1], seed, img, StoryPlan.SRC_GEMINI); return StoryPlan.SRC_GEMINI; }
+        }
+        if (System.currentTimeMillis() < end && pollinations(prompt, rs[0], rs[1], seed, img, end, num, total)) {
+            toCache(prompt, rs[0], rs[1], seed, img, StoryPlan.SRC_POLLI);
+            return StoryPlan.SRC_POLLI;
+        }
+        return null;
     }
 
     /** Pollinations, one request at a time: waits for the free slot (Retry-After), 45 s per picture, retries with backoff. */
@@ -484,14 +699,14 @@ final class VideoEngine {
                 if (System.currentTimeMillis() + wait > deadline) return false;
                 while (wait > 0) {
                     check();
-                    p(-1, "⏳ मुफ़्त AI चित्र " + num + "/" + total + ": " + (wait + 999) / 1000 + " सेकंड में (मुफ़्त सेवा हर ~45 सेकंड 1 चित्र देती है)");
+                    picNote = "⏳ मुफ़्त AI चित्र " + num + "/" + total + ": " + (wait + 999) / 1000 + " सेकंड में (मुफ़्त सेवा हर ~45 सेकंड 1 चित्र देती है)";
                     Thread.sleep(Math.min(1000, wait));
                     wait = polliNext - System.currentTimeMillis();
                 }
             }
             if (System.currentTimeMillis() > deadline) return false;
             check();
-            p(-1, "✨ AI चित्र " + num + "/" + total + " बन रहा है…");
+            picNote = "✨ AI चित्र " + num + "/" + total + " बन रहा है…";
             HttpURLConnection c = null;
             int code = 0;
             String ra = null, body = "";
@@ -499,7 +714,7 @@ final class VideoEngine {
                 c = (HttpURLConnection) new URL(StoryPlan.pollinationsUrl(prompt, w, h, seed, polliKey != null)).openConnection();
                 c.setConnectTimeout(10000);
                 c.setReadTimeout(45000);
-                c.setRequestProperty("User-Agent", "Mitra-Android/5.1");
+                c.setRequestProperty("User-Agent", "Mitra-Android/6.0");
                 c.setRequestProperty("Referer", "https://github.com/mannukumarbank222-cmd/rang-studio");
                 if (polliKey != null) c.setRequestProperty("Authorization", "Bearer " + polliKey);
                 code = c.getResponseCode();
@@ -625,7 +840,7 @@ final class VideoEngine {
     }
 
     /** Finds once whether this key has a Gemini model that returns images (free keys usually don't): silent fallback. */
-    private String geminiModelForImages() {
+    private synchronized String geminiModelForImages() {
         if (geminiImageModel != null) return geminiImageModel.isEmpty() ? null : geminiImageModel;
         geminiImageModel = "";
         try {
@@ -689,7 +904,7 @@ final class VideoEngine {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         c.setConnectTimeout(8000);
         c.setReadTimeout(20000);
-        c.setRequestProperty("User-Agent", "Mitra-Android/5.1 (video maker; contact mannukumarbank22@gmail.com)");
+        c.setRequestProperty("User-Agent", "Mitra-Android/6.0 (video maker; contact mannukumarbank22@gmail.com)");
         InputStream is = c.getResponseCode() >= 400 ? c.getErrorStream() : c.getInputStream();
         return is == null ? "" : AiClient.readAll(is);
     }
@@ -701,7 +916,7 @@ final class VideoEngine {
             c.setConnectTimeout(10000);
             c.setReadTimeout(timeoutMs);
             c.setInstanceFollowRedirects(true);
-            c.setRequestProperty("User-Agent", "Mitra-Android/5.1 (video maker; contact mannukumarbank22@gmail.com)");
+            c.setRequestProperty("User-Agent", "Mitra-Android/6.0 (video maker; contact mannukumarbank22@gmail.com)");
             if (c.getResponseCode() != 200) return false;
             String ct = c.getContentType();
             if (ct != null && !ct.startsWith("image")) return false;
@@ -744,7 +959,7 @@ final class VideoEngine {
         sb.append("लंबाई: ").append(sec / 60).append(':').append(String.format(Locale.ROOT, "%02d", sec % 60)).append("\n\n");
         sb.append("चित्र: ").append(r.summary).append("\n").append(r.sources).append("\n");
         if (r.credits != null && !r.credits.isEmpty()) sb.append("\nस्रोत / क्रेडिट:\n").append(r.credits).append("\n");
-        sb.append("\nमित्र ऐप से फ़ोन पर बनाया गया। आवाज़: फ़ोन का Text-to-Speech।\n");
+        sb.append("\nमित्र अस्त्र ऐप से फ़ोन पर बनाया गया। आवाज़: फ़ोन का Text-to-Speech।\n");
         return sb.toString();
     }
 
@@ -754,31 +969,40 @@ final class VideoEngine {
     private static final String FS = "precision mediump float; varying vec2 v; uniform sampler2D s; uniform float uA;"
             + "void main(){ gl_FragColor = texture2D(s, v) * uA; }";
 
-    private void encode(List<VideoPlan.Scene> sc, VideoPlan.Spec spec, String title, int rate, File pcm, File out, double totalSec) throws Exception {
-        // --- audio first (fast): AAC samples kept in memory (~0.5 MB per minute)
-        p(60, "🎵 आवाज़ एन्कोड कर रहा हूँ…");
-        List<byte[]> aData = new ArrayList<>();
-        List<MediaCodec.BufferInfo> aInfo = new ArrayList<>();
-        MediaFormat aFmt = encodeAudio(pcm, rate, aData, aInfo);
-        pcm.delete();
+    private void encode(List<VideoPlan.Scene> sc, VideoPlan.Spec spec, String title, AudioOut ao, File out, double totalSec, boolean small,
+                        ExecutorService work) throws Exception {
+        p(60, "🎬 वीडियो बनाना शुरू…");
+        List<byte[]> aData = ao.data;
+        List<MediaCodec.BufferInfo> aInfo = ao.info;
+        MediaFormat aFmt = ao.fmt;
 
         int w = spec.w, h = spec.h;
         MediaCodec enc = null;
         MediaFormat vf = null;
-        int[][] sizes = spec.vertical ? new int[][]{{w, h}, {544, 960}} : new int[][]{{w, h}, {960, 544}};
+        int[][] sizes = small ? (spec.vertical ? new int[][]{{544, 960}, {480, 854}} : new int[][]{{960, 544}, {854, 480}})
+                : spec.vertical ? new int[][]{{w, h}, {544, 960}} : new int[][]{{w, h}, {960, 544}};
+        outer:
         for (int[] sz : sizes) {
-            try {
-                vf = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, sz[0], sz[1]);
-                vf.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
-                vf.setInteger(MediaFormat.KEY_BIT_RATE, sz[0] * sz[1] * 3);
-                vf.setInteger(MediaFormat.KEY_FRAME_RATE, spec.fps);
-                vf.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2);
-                enc = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC);
-                enc.configure(vf, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
-                w = sz[0]; h = sz[1];
-                break;
-            } catch (Exception e) {
-                if (enc != null) { try { enc.release(); } catch (Exception ignored) { } enc = null; }
+            // v6.0 speed: first ask the encoder to run as fast as it can (operating-rate hint, non-realtime);
+            // phones that refuse it get the plain v5 setup
+            for (int turbo = small ? 0 : 1; turbo >= 0; turbo--) {
+                try {
+                    vf = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, sz[0], sz[1]);
+                    vf.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
+                    vf.setInteger(MediaFormat.KEY_BIT_RATE, sz[0] * sz[1] * 3);
+                    vf.setInteger(MediaFormat.KEY_FRAME_RATE, spec.fps);
+                    vf.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2);
+                    if (turbo == 1 && Build.VERSION.SDK_INT >= 23) {
+                        vf.setInteger(MediaFormat.KEY_PRIORITY, 1);
+                        vf.setInteger(MediaFormat.KEY_OPERATING_RATE, spec.fps * 8);
+                    }
+                    enc = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC);
+                    enc.configure(vf, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+                    w = sz[0]; h = sz[1];
+                    break outer;
+                } catch (Exception e) {
+                    if (enc != null) { try { enc.release(); } catch (Exception ignored) { } enc = null; }
+                }
             }
         }
         if (enc == null) throw new IllegalStateException("इस फ़ोन का वीडियो एन्कोडर शुरू नहीं हुआ।");
@@ -800,6 +1024,8 @@ final class VideoEngine {
         double[] start = new double[1];
         long encT0 = System.currentTimeMillis();
         int maxChars = spec.vertical ? 30 : 48;
+        @SuppressWarnings("unchecked") final Future<Bitmap>[] prefetch = new Future[1];
+        prefetchIdx[0] = -1;
         try {
             for (int f = 0; f <= totalFrames; f++) {
                 check();
@@ -811,15 +1037,22 @@ final class VideoEngine {
                     double ts = t - start[0];
                     if (si != curScene) {
                         if (si == nextLoaded) { int tmp = texA; texA = texB; texB = tmp; }
-                        else gl.upload(texA, picture(s, si, w, h, title), true);
+                        else gl.upload(texA, take(prefetch, si, sc, w, h, title), true);
                         curScene = si;
                         nextLoaded = -1;
                         subs = StoryPlan.subs(s, story, maxChars);
                         curChunk = -2;
+                        // v6.0 speed: the next scene's picture is decoded / drawn on a worker thread while this one encodes
+                        if (si + 1 < sc.size() && prefetch[0] == null) {
+                            final VideoPlan.Scene nx = sc.get(si + 1);
+                            final int ni = si + 1, fw = w, fh = h;
+                            prefetchIdx[0] = ni;
+                            prefetch[0] = work.submit(() -> picture(nx, ni, fw, fh, title));
+                        }
                     }
                     boolean hasNext = si + 1 < sc.size();
                     float fade = VideoPlan.fadeIn(ts, s.dur, hasNext);
-                    if (fade > 0 && nextLoaded != si + 1) { gl.upload(texB, picture(sc.get(si + 1), si + 1, w, h, title), true); nextLoaded = si + 1; }
+                    if (fade > 0 && nextLoaded != si + 1) { gl.upload(texB, take(prefetch, si + 1, sc, w, h, title), true); nextLoaded = si + 1; }
                     double tNarr = ts - VideoPlan.LEAD;
                     int ch = StoryPlan.subAt(subs, tNarr);
                     boolean showTitle = si == 0 && t < 2.6 && title != null && !title.isEmpty();
@@ -832,7 +1065,7 @@ final class VideoEngine {
                         if (s.img == null) drawCast(oc, s, ts, w, h, spec.vertical, fade > 0 ? 1f - fade : 1f);
                         if (fade > 0 && sc.get(si + 1).img == null) drawCast(oc, sc.get(si + 1), 0, w, h, spec.vertical, fade);
                         drawOverlay(overlay, oc, sub, showTitle ? title : null, spec.vertical);
-                        gl.upload(texO, overlay);
+                        gl.uploadSame(texO, overlay);
                         curChunk = ch;
                         titleShown = showTitle;
                     }
@@ -890,6 +1123,7 @@ final class VideoEngine {
             }
             while (muxing && aTrack >= 0 && aNext < aData.size()) { writeAudio(mux, aTrack, aData.get(aNext), aInfo.get(aNext)); aNext++; }
         } finally {
+            if (prefetch[0] != null) prefetch[0].cancel(true);
             try { enc.stop(); } catch (Exception ignored) { }
             enc.release();
             gl.release();
@@ -901,6 +1135,22 @@ final class VideoEngine {
         if (!muxing) throw new IllegalStateException("वीडियो एन्कोड नहीं हो पाया।");
     }
 
+
+    private final int[] prefetchIdx = {-1};
+
+    /** The prepared picture for scene i if the worker made it, otherwise drawn now. */
+    private Bitmap take(Future<Bitmap>[] pf, int i, List<VideoPlan.Scene> sc, int w, int h, String title) {
+        Future<Bitmap> f = pf[0];
+        if (f != null && prefetchIdx[0] == i) {
+            pf[0] = null;
+            prefetchIdx[0] = -1;
+            try { Bitmap b = f.get(20, java.util.concurrent.TimeUnit.SECONDS); if (b != null && !b.isRecycled()) return b; } catch (Exception ignored) { }
+        } else if (f != null && f.isDone()) {
+            pf[0] = null;
+            try { Bitmap b = f.get(); if (b != null) b.recycle(); } catch (Exception ignored) { }
+        }
+        return picture(sc.get(i), i, w, h, title);
+    }
 
     private static void writeAudio(MediaMuxer mux, int track, byte[] d, MediaCodec.BufferInfo i) {
         ByteBuffer b = ByteBuffer.wrap(d);
@@ -1204,6 +1454,15 @@ final class VideoEngine {
         }
 
         void upload(int tex, Bitmap b) { upload(tex, b, false); }
+
+        private final java.util.Set<Integer> allocated = new java.util.HashSet<>();
+
+        /** v6.0: same-size overlay redraws reuse the texture's memory (texSubImage2D) instead of reallocating it 12× per second. */
+        void uploadSame(int tex, Bitmap b) {
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tex);
+            if (allocated.contains(tex)) GLUtils.texSubImage2D(GLES20.GL_TEXTURE_2D, 0, 0, 0, b);
+            else { GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, b, 0); allocated.add(tex); }
+        }
 
         void upload(int tex, Bitmap b, boolean recycle) {
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tex);

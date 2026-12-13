@@ -31,10 +31,20 @@ public class SettingsActivity extends Activity {
     private LinearLayout body;
     private Switch wakeSwitch;
 
+    private TextView accState;
+
     @Override
     protected void onResume() {
         super.onResume();
         if (wakeSwitch != null) wakeSwitch.setChecked(WakeService.enabled(this));
+        refreshAccount();
+    }
+
+    private void refreshAccount() {
+        if (accState == null) return;
+        String email = Profile.googleEmail(this), call = Profile.callName(this);
+        accState.setText((email.isEmpty() ? "Google खाता नहीं जुड़ा।" : "✅ Google: " + email) + "\n"
+                + (call.isEmpty() ? "अभी मैं आपको नाम से नहीं बुलाता।" : "आपको “" + UserName.address(call) + "” कहकर बुलाता हूँ।"));
     }
 
     private int dp(float v) { return Ui.dp(this, v); }
@@ -94,10 +104,10 @@ public class SettingsActivity extends Activity {
         ImageView logo = new ImageView(this);
         logo.setImageResource(R.mipmap.ic_launcher_round);
         about.addView(logo, new LinearLayout.LayoutParams(dp(72), dp(72)));
-        TextView name = text("मित्र (Mitra)", 22, Ui.TEXT, true);
+        TextView name = text(UserName.APP_HI + " (" + UserName.APP_EN + ")", 22, Ui.TEXT, true);
         name.setGravity(Gravity.CENTER);
         about.addView(name);
-        String ver = "5.0";
+        String ver = "6.0";
         try {
             PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
             ver = pi.versionName + " (" + pi.versionCode + ")";
@@ -114,10 +124,22 @@ public class SettingsActivity extends Activity {
         desc.setPadding(0, dp(6), 0, 0);
         about.addView(desc);
 
+        // v6.0: Google account + the name मित्र अस्त्र calls the user by
+        LinearLayout acc = card();
+        acc.addView(text("👤 आपका खाता", 16, Ui.TEXT, true));
+        accState = text("", 13.5f, Ui.MUTED, false);
+        acc.addView(accState);
+        TextView accb = button("Google साइन-इन / नाम बदलें", true);
+        accb.setOnClickListener(x -> startActivity(new Intent(this, AccountActivity.class)));
+        LinearLayout.LayoutParams accl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        accl.topMargin = dp(10);
+        acc.addView(accb, accl);
+        refreshAccount();
+
         // v5.0: new powers
         LinearLayout pw = card();
-        pw.addView(text("🤖 मित्र को और ताक़त दें", 16, Ui.TEXT, true));
-        pw.addView(text("मित्र एजेंट (दूसरे ऐप्स में खुद टैप/टाइप करके काम), मैसेज पढ़कर सुनाना, होम बटन दबाकर रखने पर मित्र (डिफ़ॉल्ट असिस्टेंट), DND — सब वैकल्पिक, "
+        pw.addView(text("🤖 मित्र अस्त्र को और ताक़त दें", 16, Ui.TEXT, true));
+        pw.addView(text("मित्र अस्त्र एजेंट (दूसरे ऐप्स में खुद टैप/टाइप करके काम), मैसेज पढ़कर सुनाना, होम बटन दबाकर रखने पर मित्र (डिफ़ॉल्ट असिस्टेंट), DND — सब वैकल्पिक, "
                 + "हर एक के लिए साफ़ जानकारी के बाद ही चालू होता है।", 13.5f, Ui.MUTED, false));
         TextView pwb = button("खोलें", true);
         pwb.setOnClickListener(x -> startActivity(new Intent(this, AgentSetupActivity.class)));
@@ -133,7 +155,7 @@ public class SettingsActivity extends Activity {
         // Language
         LinearLayout lc = card();
         lc.addView(text("भाषा चुनें / Language", 16, Ui.TEXT, true));
-        lc.addView(text("\"अपने-आप\" में मित्र हर बार आपकी भाषा और लिपि पहचानता है (हिंदी, Hinglish, English, বাংলা, தமிழ், తెలుగు, मराठी, ગુજરાતી, "
+        lc.addView(text("\"अपने-आप\" में मित्र अस्त्र हर बार आपकी भाषा और लिपि पहचानता है (हिंदी, Hinglish, English, বাংলা, தமிழ், తెలుగు, मराठी, ગુજરાતી, "
                 + "ਪੰਜਾਬੀ, ಕನ್ನಡ, മലയാളം, ଓଡ଼ିଆ, اردو …), उसी भाषा में जवाब देता है, उसी भाषा की आवाज़ में बोलता है और अगली बार उसी भाषा में सुनता है। "
                 + "कोई एक भाषा चुनेंगे तो सुनना, बोलना और जवाब हमेशा उसी में होगा। भोजपुरी, मैथिली, मगही, हरियाणवी के लिए हिंदी आवाज़-पहचान इस्तेमाल होती है।", 13f, Ui.MUTED, false));
         final TextView cur = button("🌐  " + Lang.get(prefs.getString("lang", "auto")).label, false);
@@ -215,7 +237,7 @@ public class SettingsActivity extends Activity {
         // AI engine
         LinearLayout ai = card();
         ai.addView(text("AI इंजन", 16, Ui.TEXT, true));
-        ai.addView(text("डिफ़ॉल्ट रूप से मित्र मुफ़्त AI सेवाएँ इस्तेमाल करता है (एक न चले तो दूसरी, फिर Wikipedia)। मुफ़्त सेवा में कभी-कभी कुछ सेकंड रुकना पड़ सकता है। "
+        ai.addView(text("डिफ़ॉल्ट रूप से मित्र अस्त्र मुफ़्त AI सेवाएँ इस्तेमाल करता है (एक न चले तो दूसरी, फिर Wikipedia)। मुफ़्त सेवा में कभी-कभी कुछ सेकंड रुकना पड़ सकता है। "
                 + "तेज़ और बिना रुकावट जवाबों के लिए अपनी मुफ़्त Google Gemini API key यहाँ डालें (वैकल्पिक)।", 13.5f, Ui.MUTED, false));
         final EditText key = new EditText(this);
         key.setHint("Gemini API key (AIza…)");
@@ -342,7 +364,7 @@ public class SettingsActivity extends Activity {
             WakeService.refresh(this);
         });
         wake.addView(screenOff);
-        wake.addView(text("बंद रहने पर (बैटरी बचत) मित्र सिर्फ़ स्क्रीन चालू होने पर ‘मित्र’ सुनता है।", 12.5f, Ui.MUTED, false));
+        wake.addView(text("बंद रहने पर (बैटरी बचत) मित्र अस्त्र सिर्फ़ स्क्रीन चालू होने पर ‘मित्र’ सुनता है।", 12.5f, Ui.MUTED, false));
         TextView setup = button("🛠️ सेटअप (बैटरी, Autostart, मॉडल)", false);
         setup.setOnClickListener(x -> startActivity(new Intent(this, WakeSetupActivity.class)));
         LinearLayout.LayoutParams wl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -370,7 +392,7 @@ public class SettingsActivity extends Activity {
         priv.addView(text("माइक की आवाज़ सिर्फ़ बोले गए शब्दों को टेक्स्ट में बदलने के लिए इस्तेमाल होती है। ‘हमेशा सुनें’ में ‘मित्र’ शब्द फ़ोन पर ही पहचाना जाता है — आवाज़ न रिकॉर्ड होती है, न अपलोड। "
                 + "आपके सवाल का सिर्फ़ टेक्स्ट जवाब पाने के लिए AI सेवा (और ज़रूरत पड़ने पर Wikipedia/DuckDuckGo) को भेजा जाता है। "
                 + "हम अपने किसी सर्वर पर आपकी बातचीत नहीं रखते। नाम से कॉल/मैसेज के लिए कॉन्टैक्ट्स सिर्फ़ फ़ोन पर पढ़े जाते हैं — न अपलोड होते हैं, न AI को भेजे जाते हैं। "
-                + "मित्र एजेंट (वैकल्पिक) चालू हो तो आपके कहे काम के दौरान स्क्रीन के बटनों की सूची अगला कदम तय करने के लिए AI को भेजी जाती है; नोटिफ़िकेशन (वैकल्पिक) सिर्फ़ फ़ोन पर पढ़े जाते हैं। "
+                + "मित्र अस्त्र एजेंट (वैकल्पिक) चालू हो तो आपके कहे काम के दौरान स्क्रीन के बटनों की सूची अगला कदम तय करने के लिए AI को भेजी जाती है; नोटिफ़िकेशन (वैकल्पिक) सिर्फ़ फ़ोन पर पढ़े जाते हैं। "
                 + "वीडियो बनाने पर विषय/स्क्रिप्ट AI को और चित्र-विवरण चित्र सेवाओं (Pollinations, Openverse, Wikimedia) को भेजे जाते हैं।", 13.5f, Ui.MUTED, false));
         TextView pp = link("प्राइवेसी पॉलिसी पढ़ें / Privacy Policy");
         pp.setOnClickListener(x -> open(PRIVACY_URL));
@@ -379,7 +401,7 @@ public class SettingsActivity extends Activity {
         mail.setOnClickListener(x -> {
             try {
                 startActivity(new Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:mannukumarbank22@gmail.com"))
-                        .putExtra(Intent.EXTRA_SUBJECT, "Mitra app"));
+                        .putExtra(Intent.EXTRA_SUBJECT, "Mitra Astra app"));
             } catch (Exception e) { Toast.makeText(this, "ईमेल ऐप नहीं मिला", Toast.LENGTH_SHORT).show(); }
         });
         priv.addView(mail);

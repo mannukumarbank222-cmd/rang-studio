@@ -53,7 +53,7 @@ public class AgentSetupActivity extends Activity {
         back.setContentDescription("वापस");
         back.setOnClickListener(v -> finish());
         header.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
-        TextView title = text("मित्र को और ताक़त दें", 20, Ui.TEXT, true);
+        TextView title = text("मित्र अस्त्र को और ताक़त दें", 20, Ui.TEXT, true);
         title.setPadding(dp(8), 0, 0, 0);
         Ui.oneLine(title);
         header.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -70,14 +70,14 @@ public class AgentSetupActivity extends Activity {
 
         // ---- phone agent
         LinearLayout a = card();
-        a.addView(text("🤖  मित्र एजेंट (फ़ोन चलाना)", 17, Ui.TEXT, true));
-        a.addView(text("चालू करने पर मित्र आपके कहने पर दूसरे ऐप्स के अंदर काम कर सकता है — जैसे WhatsApp पर मैसेज भेजना, YouTube पर खोजकर चलाना, "
+        a.addView(text("🤖  मित्र अस्त्र एजेंट (फ़ोन चलाना)", 17, Ui.TEXT, true));
+        a.addView(text("चालू करने पर मित्र अस्त्र आपके कहने पर दूसरे ऐप्स के अंदर काम कर सकता है — जैसे WhatsApp पर मैसेज भेजना, YouTube पर खोजकर चलाना, "
                 + "सेटिंग्स में Wi-Fi/ब्लूटूथ चालू करना, गैलरी से फ़ोटो भेजना।", 14, Ui.TEXT, false));
         a.addView(text("यह Android की Accessibility (सुलभता) सुविधा इस्तेमाल करता है:\n"
                 + "• सिर्फ़ तभी स्क्रीन पढ़ता और टैप/टाइप/स्क्रॉल करता है जब आप कोई काम कहते हैं।\n"
                 + "• काम के हर कदम पर स्क्रीन के बटनों/लिखावट की सूची AI सेवा (आपकी Gemini key या मुफ़्त AI) को भेजी जाती है ताकि अगला कदम तय हो सके; "
                 + "जिन ऐप्स की सूची नहीं पढ़ी जा सकती, उनके लिए (Gemini key होने पर) स्क्रीन की छोटी तस्वीर भेजी जा सकती है। मित्र इसे कहीं सेव नहीं करता।\n"
-                + "• मैसेज भेजने, पोस्ट करने, पैसे/खरीदारी और कुछ हटाने से पहले मित्र “भेज दूँ?” जैसा पूछता है — आपकी ‘हाँ’ के बिना नहीं करता।\n"
+                + "• मैसेज भेजने, पोस्ट करने, पैसे/खरीदारी और कुछ हटाने से पहले मित्र अस्त्र “भेज दूँ?” जैसा पूछता है — आपकी ‘हाँ’ के बिना नहीं करता।\n"
                 + "• पासवर्ड, PIN, OTP कभी नहीं भरता।\n"
                 + "• ऊपर ■ रोकें दबाकर कभी भी रोकें। सेटिंग्स से कभी भी बंद करें।", 13.5f, Ui.MUTED, false));
         a.addView(text("Mitra uses the Accessibility API only to carry out tasks you ask for (read the current screen, tap, type, scroll). "
@@ -90,7 +90,7 @@ public class AgentSetupActivity extends Activity {
             prefs.edit().putBoolean("agent_consent", true).apply();
             new AlertDialog.Builder(this)
                     .setTitle("अगली स्क्रीन में")
-                    .setMessage("‘Installed apps / डाउनलोड किए गए ऐप’ में ‘मित्र एजेंट’ चुनें → चालू करें → Allow।\n\n"
+                    .setMessage("‘Installed apps / डाउनलोड किए गए ऐप’ में ‘मित्र अस्त्र एजेंट’ चुनें → चालू करें → Allow।\n\n"
                             + "अगर ‘Restricted setting / प्रतिबंधित सेटिंग’ लिखा आए (Android 13+, ऐप Play Store के बाहर से इंस्टॉल हो तो): "
                             + "नीचे ‘ऐप इन्फ़ो खोलें’ दबाएँ → ऊपर ⋮ → ‘Allow restricted settings’ → फिर यहाँ लौटकर दोबारा चालू करें।")
                     .setPositiveButton("ठीक है", (d, w) -> open(Agent.settingsIntent()))
@@ -115,9 +115,9 @@ public class AgentSetupActivity extends Activity {
 
         // ---- default assistant
         LinearLayout s = card();
-        s.addView(text("🎙️  होम बटन दबाकर रखें → मित्र", 17, Ui.TEXT, true));
-        s.addView(text("मित्र को फ़ोन का डिफ़ॉल्ट डिजिटल असिस्टेंट बनाइए: फिर होम बटन (या कुछ फ़ोन में पावर बटन) दबाकर रखने पर Google की तरह मित्र खुलेगा और सुनने लगेगा। "
-                + "अगली स्क्रीन में ‘Digital assistant app / डिजिटल असिस्टेंट ऐप’ → ‘मित्र’ चुनें।", 13.5f, Ui.MUTED, false));
+        s.addView(text("🎙️  होम बटन दबाकर रखें → मित्र अस्त्र", 17, Ui.TEXT, true));
+        s.addView(text("मित्र अस्त्र को फ़ोन का डिफ़ॉल्ट डिजिटल असिस्टेंट बनाइए: फिर होम बटन (या कुछ फ़ोन में पावर बटन) दबाकर रखने पर Google की तरह मित्र अस्त्र खुलेगा और सुनने लगेगा। "
+                + "अगली स्क्रीन में ‘Digital assistant app / डिजिटल असिस्टेंट ऐप’ → ‘मित्र अस्त्र’ चुनें।", 13.5f, Ui.MUTED, false));
         assistStatus = text("", 14, Ui.SAFFRON_DARK, true);
         s.addView(assistStatus);
         TextView son = button("डिफ़ॉल्ट असिस्टेंट चुनें", false);
@@ -142,7 +142,7 @@ public class AgentSetupActivity extends Activity {
         super.onResume();
         agentStatus.setText(AgentService.running() ? "✅ चालू है" : "⭕ बंद है");
         notifStatus.setText(NotifService.allowed(this) ? "✅ चालू है" : "⭕ बंद है");
-        assistStatus.setText(isAssistant() ? "✅ मित्र डिफ़ॉल्ट असिस्टेंट है" : "⭕ अभी कोई और असिस्टेंट चुना है");
+        assistStatus.setText(isAssistant() ? "✅ मित्र अस्त्र डिफ़ॉल्ट असिस्टेंट है" : "⭕ अभी कोई और असिस्टेंट चुना है");
         boolean dnd = false;
         try { dnd = ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).isNotificationPolicyAccessGranted(); } catch (Exception ignored) { }
         dndStatus.setText(dnd ? "✅ अनुमति है" : "⭕ अनुमति नहीं");

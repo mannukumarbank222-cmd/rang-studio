@@ -107,6 +107,20 @@ final class ActionHandler {
     // ---------------------------------------------------------------- entry points
     /** @return true when the command was understood and handled on the device */
     boolean tryLocal(String raw) {
+        // v6.0: the user's name (instant, on the phone)
+        String newName = UserName.parseSetName(raw);
+        if (newName != null) {
+            Profile.setManual(act, UserName.toDevanagari(newName));
+            host.botSay("ठीक है, अब से आपको " + UserName.address(Profile.callName(act)) + " कहूँगा। 🙂");
+            return true;
+        }
+        if (UserName.isAskName(raw)) {
+            String n = Profile.callName(act);
+            host.botSay(n.isEmpty() ? "मुझे अभी आपका नाम नहीं पता। ⋮ मेनू › 👤 आपका खाता में Google से साइन इन कीजिए, या बोलिए “मेरा नाम … है”।"
+                    : "आपका नाम " + n + " है — मैं आपको " + UserName.address(n) + " कहता हूँ। 🙂");
+            return true;
+        }
+        if (UserName.isAskOwnName(raw)) { host.botSay(UserName.ownNameReply(Profile.callName(act))); return true; }
         // v5.0: "बस" while the phone agent works stops it
         if (Agent.isRunning() && Convo.isStop(raw)) { Agent.stopAll("ठीक है, रोक दिया।"); return true; }
         // v5.1: "जारी रखो" continues an agent task that stopped at its step limit
@@ -143,7 +157,7 @@ final class ActionHandler {
         synchronized (QUEUE) { QUEUE.clear(); QUEUE.addAll(cs); queueAt = System.currentTimeMillis(); afterCall = false; }
         boolean callFirst = false;
         for (int i = 0; i < cs.size() - 1; i++) if (isCall(cs.get(i).type)) callFirst = true;
-        host.botSay("ठीक है, " + cs.size() + " काम एक-एक करके करता हूँ।" + (callFirst ? " कॉल के बाद मित्र पर लौटते ही बाकी काम कर दूँगा।" : ""));
+        host.botSay("ठीक है, " + cs.size() + " काम एक-एक करके करता हूँ।" + (callFirst ? " कॉल के बाद मित्र अस्त्र पर लौटते ही बाकी काम कर दूँगा।" : ""));
         main.postDelayed(nextRun, 350);
     }
 
@@ -419,7 +433,7 @@ final class ActionHandler {
                     else if (has(n, "hour", "hours", "घंटा", "घंटे", "ghanta")) secs *= 3600;
                     Intent i = new Intent(AlarmClock.ACTION_SET_TIMER)
                             .putExtra(AlarmClock.EXTRA_LENGTH, secs)
-                            .putExtra(AlarmClock.EXTRA_MESSAGE, "मित्र टाइमर")
+                            .putExtra(AlarmClock.EXTRA_MESSAGE, "मित्र अस्त्र टाइमर")
                             .putExtra(AlarmClock.EXTRA_SKIP_UI, false);
                     host.botSay(secs >= 60 ? (secs / 60) + " मिनट का टाइमर लगा रहा हूँ।" : secs + " सेकंड का टाइमर लगा रहा हूँ।");
                     start(i, "टाइमर वाला ऐप नहीं मिला।");
@@ -503,7 +517,7 @@ final class ActionHandler {
                         + "कॉन्टैक्ट्स सिर्फ़ आपके फ़ोन पर ही पढ़े जाते हैं — न कहीं भेजे जाते हैं, न सेव होते हैं।",
                 () -> searchContacts(kind, q, text),
                 () -> {
-                    String tip = permanentlyDenied ? " (सेटिंग्स › ऐप्स › मित्र › अनुमतियाँ में Contacts चालू कर सकते हैं।)" : "";
+                    String tip = permanentlyDenied ? " (सेटिंग्स › ऐप्स › मित्र अस्त्र › अनुमतियाँ में Contacts चालू कर सकते हैं।)" : "";
                     switch (kind) {
                         case "call": host.botSay("कॉन्टैक्ट्स की इजाज़त नहीं मिली, इसलिए डायलर खोल रहा हूँ — वहाँ " + q + " का नाम खोजकर कॉल कीजिए।" + tip); dial(""); break;
                         case "whatsapp": case "message": case "wacall":
@@ -951,7 +965,7 @@ final class ActionHandler {
         Intent i = new Intent(AlarmClock.ACTION_SET_ALARM)
                 .putExtra(AlarmClock.EXTRA_HOUR, h)
                 .putExtra(AlarmClock.EXTRA_MINUTES, min)
-                .putExtra(AlarmClock.EXTRA_MESSAGE, "मित्र अलार्म")
+                .putExtra(AlarmClock.EXTRA_MESSAGE, "मित्र अस्त्र अलार्म")
                 .putExtra(AlarmClock.EXTRA_SKIP_UI, false);
         host.botSay(clockText(h, min) + " बजे का अलार्म लगा रहा हूँ ⏰");
         start(i, "अलार्म ऐप नहीं मिला।");
@@ -968,7 +982,7 @@ final class ActionHandler {
         java.util.Calendar now = java.util.Calendar.getInstance();
         long at = TimeParse.when(explicitWhen.isEmpty() ? raw : explicitWhen + " " + raw, now);
         String title = TimeParse.reminderTitle(raw);
-        if (title.isEmpty()) title = "मित्र रिमाइंडर";
+        if (title.isEmpty()) title = "मित्र अस्त्र रिमाइंडर";
         boolean timed = at > 0;
         if (!timed) at = now.getTimeInMillis() + 3600000L;
         Intent i = new Intent(Intent.ACTION_INSERT).setData(CalendarContract.Events.CONTENT_URI)
@@ -976,7 +990,7 @@ final class ActionHandler {
                 .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, at)
                 .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, at + 15 * 60000L)
                 .putExtra(CalendarContract.Events.HAS_ALARM, 1)
-                .putExtra(CalendarContract.Events.DESCRIPTION, "मित्र से बनाया गया रिमाइंडर");
+                .putExtra(CalendarContract.Events.DESCRIPTION, "मित्र अस्त्र से बनाया गया रिमाइंडर");
         java.util.Calendar k = java.util.Calendar.getInstance();
         k.setTimeInMillis(at);
         int days = k.get(java.util.Calendar.DAY_OF_YEAR) - now.get(java.util.Calendar.DAY_OF_YEAR);
@@ -996,7 +1010,7 @@ final class ActionHandler {
         if (text == null || text.trim().isEmpty()) { host.botSay("क्या नोट करूँ? बोलिए, जैसे \"नोट कर लो कि कल 5 बजे मीटिंग है\"।"); return; }
         try {
             ClipboardManager cm = (ClipboardManager) act.getSystemService(Context.CLIPBOARD_SERVICE);
-            cm.setPrimaryClip(ClipData.newPlainText("मित्र नोट", text.trim()));
+            cm.setPrimaryClip(ClipData.newPlainText("मित्र अस्त्र नोट", text.trim()));
             host.botSay("नोट कर लिया और कॉपी कर दिया ✅ — \"" + text.trim() + "\"। कहीं भी देर तक दबाकर Paste कर सकते हैं।");
         } catch (Exception e) {
             host.botSay("कॉपी नहीं हो पाया।");
@@ -1108,7 +1122,7 @@ final class ActionHandler {
             case "datetime": say = "तारीख़ और समय की सेटिंग खोल रहा हूँ।"; act1 = Settings.ACTION_DATE_SETTINGS; break;
             case "security": say = "सुरक्षा सेटिंग खोल रहा हूँ।"; act1 = Settings.ACTION_SECURITY_SETTINGS; break;
             case "accessibility": say = "सुलभता (Accessibility) सेटिंग खोल रहा हूँ।"; act1 = Settings.ACTION_ACCESSIBILITY_SETTINGS; break;
-            case "mitra": host.botSay("मित्र की सेटिंग्स खोल रहा हूँ।"); start(new Intent(act, SettingsActivity.class), null); return;
+            case "mitra": host.botSay("मित्र अस्त्र की सेटिंग्स खोल रहा हूँ।"); start(new Intent(act, SettingsActivity.class), null); return;
             default: say = "सेटिंग्स खोल रहा हूँ।"; act1 = Settings.ACTION_SETTINGS;
         }
         boolean toggle = ("on".equals(dir) || "off".equals(dir)) && Agent.enabled()
@@ -1134,9 +1148,9 @@ final class ActionHandler {
         if (goal == null || goal.trim().isEmpty()) { host.botSay("क्या करना है, बताइए।"); return; }
         if (!Agent.enabled()) {
             List<Option> ops = new ArrayList<>();
-            ops.add(new Option("🤖 मित्र एजेंट चालू करें", null, () -> start(new Intent(act, AgentSetupActivity.class), null)));
-            ops.add(new Option("रहने दें", null, () -> host.botSay("ठीक है। जब चाहें सेटिंग्स › मित्र एजेंट से चालू कर लीजिए।")));
-            ask("यह काम दूसरे ऐप के अंदर जाकर करना है। इसके लिए एक बार ‘मित्र एजेंट’ चालू करना होगा — चालू करूँ?", ops, "agent", "");
+            ops.add(new Option("🤖 मित्र अस्त्र एजेंट चालू करें", null, () -> start(new Intent(act, AgentSetupActivity.class), null)));
+            ops.add(new Option("रहने दें", null, () -> host.botSay("ठीक है। जब चाहें सेटिंग्स › मित्र अस्त्र एजेंट से चालू कर लीजिए।")));
+            ask("यह काम दूसरे ऐप के अंदर जाकर करना है। इसके लिए एक बार ‘मित्र अस्त्र एजेंट’ चालू करना होगा — चालू करूँ?", ops, "agent", "");
             return;
         }
         host.botSay("ठीक है, कर रहा हूँ — ऊपर हर कदम दिखेगा। रोकना हो तो ऊपर ■ रोकें दबाइए।");
@@ -1158,7 +1172,7 @@ final class ActionHandler {
             List<Option> ops = new ArrayList<>();
             ops.add(new Option("🔔 नोटिफ़िकेशन पढ़ने की अनुमति दें", null, () -> start(new Intent(act, AgentSetupActivity.class).putExtra("section", "notif"), null)));
             ops.add(new Option("रहने दें", null, () -> host.botSay("ठीक है।")));
-            ask("मैसेज पढ़कर सुनाने के लिए मित्र को नोटिफ़िकेशन पढ़ने की अनुमति चाहिए (वैकल्पिक, कभी भी बंद कर सकते हैं)। दूँ?", ops, "notif", "");
+            ask("मैसेज पढ़कर सुनाने के लिए मित्र अस्त्र को नोटिफ़िकेशन पढ़ने की अनुमति चाहिए (वैकल्पिक, कभी भी बंद कर सकते हैं)। दूँ?", ops, "notif", "");
             return;
         }
         List<NotifService.Item> items = NotifService.recent(8);
@@ -1184,7 +1198,7 @@ final class ActionHandler {
         android.app.NotificationManager nm = (android.app.NotificationManager) act.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm == null || Build.VERSION.SDK_INT < 23) { host.botSay("इस फ़ोन में यह नहीं हो पाया।"); return; }
         if (!nm.isNotificationPolicyAccessGranted()) {
-            host.botSay("‘परेशान न करें’ बदलने के लिए एक बार अनुमति चाहिए — अगली स्क्रीन में ‘मित्र’ को चालू कीजिए, फिर दोबारा बोलिए।");
+            host.botSay("‘परेशान न करें’ बदलने के लिए एक बार अनुमति चाहिए — अगली स्क्रीन में ‘मित्र अस्त्र’ को चालू कीजिए, फिर दोबारा बोलिए।");
             start(new Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS), "सेटिंग नहीं खुल पाई।");
             return;
         }
@@ -1281,7 +1295,7 @@ final class ActionHandler {
         String pref = prefs.getString("upi_app", "");
         if (!pref.isEmpty() && pm.getLaunchIntentForPackage(pref) != null) {
             Intent j = new Intent(i).setPackage(pref);
-            if (j.resolveActivity(pm) != null) { host.botSay("UPI ऐप खोल रहा हूँ — रकम भर दी है, अब UPI PIN आप खुद डालिए। मित्र कभी PIN नहीं डालता 🔒"); if (start(j, null)) return; }
+            if (j.resolveActivity(pm) != null) { host.botSay("UPI ऐप खोल रहा हूँ — रकम भर दी है, अब UPI PIN आप खुद डालिए। मित्र अस्त्र कभी PIN नहीं डालता 🔒"); if (start(j, null)) return; }
         }
         if (i.resolveActivity(pm) == null) { host.botSay("फ़ोन में कोई UPI ऐप नहीं मिला। PhonePe, Google Pay, Paytm या BHIM इंस्टॉल कीजिए।"); return; }
         host.botSay("किस UPI ऐप से भेजें, चुनिए — रकम भर दी है, PIN आप खुद डालेंगे 🔒");

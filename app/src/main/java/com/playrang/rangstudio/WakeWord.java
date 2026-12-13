@@ -23,7 +23,13 @@ final class WakeWord {
 
     /** Tokens that count as the wake word in recognizer output (Vosk Devanagari + Android recognizer Latin/Hinglish). */
     static final Set<String> WAKE = new HashSet<>(Arrays.asList(
-            "मित्र", "मित्रा", "मित्तर", "मितर", "मित्रजी", "मित्र।", "mitra", "mitr", "mitraa", "mithra", "mitar", "meetra", "mittar", "mitter"));
+            "मित्र", "मित्रा", "मित्तर", "मितर", "मित्रजी", "मित्र।", "mitra", "mitr", "mitraa", "mithra", "mitar", "meetra", "mittar", "mitter",
+            // v6.0 "मित्र अस्त्र" said as one word
+            "मित्रास्त्र", "मित्रअस्त्र", "mitrastra", "mitraastra"));
+
+    /** v6.0: the app is now "मित्र अस्त्र" (Mitra Astra). "मित्र" still wakes it; "अस्त्र"/"Astra" right after it is dropped. */
+    static final Set<String> ASTRA = new HashSet<>(Arrays.asList(
+            "अस्त्र", "अस्त्रा", "अस्तर", "अस्त्र।", "एस्ट्रा", "एस्ट्रो", "astra", "astraa", "asthra", "astr", "aastra", "astro", "aster"));
 
     /** Words that may come before the wake word ("हे मित्र", "Hey Mitra", "अरे मित्र"). */
     static final Set<String> PREFIX = new HashSet<>(Arrays.asList(
@@ -133,7 +139,8 @@ final class WakeWord {
     static String cleanCommand(String s) {
         if (s == null) return "";
         List<String> tok = new ArrayList<>(Arrays.asList(s.trim().split("\\s+")));
-        while (!tok.isEmpty() && (tok.get(0).isEmpty() || LEAD_FILLER.contains(tok.get(0).toLowerCase(Locale.ROOT)) || isWake(tok.get(0)))) tok.remove(0);
+        while (!tok.isEmpty() && (tok.get(0).isEmpty() || LEAD_FILLER.contains(tok.get(0).toLowerCase(Locale.ROOT)) || isWake(tok.get(0))
+                || ASTRA.contains(tok.get(0).toLowerCase(Locale.ROOT).replaceAll("[\\p{Punct}।,!?]", "")))) tok.remove(0);
         StringBuilder b = new StringBuilder();
         for (String x : tok) { if (b.length() > 0) b.append(' '); b.append(x); }
         return b.toString().trim();

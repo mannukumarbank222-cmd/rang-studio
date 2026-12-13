@@ -190,10 +190,10 @@ public class WakeService extends Service {
         if (Build.VERSION.SDK_INT < 26) return;
         NotificationManager nm = (NotificationManager) c.getSystemService(NOTIFICATION_SERVICE);
         NotificationChannel a = new NotificationChannel(CH_LISTEN, "हमेशा सुनें", NotificationManager.IMPORTANCE_LOW);
-        a.setDescription("मित्र 'मित्र' शब्द सुनने के लिए चालू है");
+        a.setDescription("मित्र अस्त्र 'मित्र' शब्द सुनने के लिए चालू है");
         a.setShowBadge(false);
         nm.createNotificationChannel(a);
-        NotificationChannel b = new NotificationChannel(CH_WAKE, "मित्र जवाब", NotificationManager.IMPORTANCE_HIGH);
+        NotificationChannel b = new NotificationChannel(CH_WAKE, "मित्र अस्त्र जवाब", NotificationManager.IMPORTANCE_HIGH);
         b.setDescription("'मित्र' बोलने पर जवाब स्क्रीन दिखाने के लिए");
         b.setSound(null, null);
         nm.createNotificationChannel(b);
@@ -208,7 +208,7 @@ public class WakeService extends Service {
             return START_NOT_STICKY;
         }
         if (!running || ACT_START.equals(a)) {
-            if (!goForeground("मित्र सुन रहा है… 'मित्र' बोलें")) { stopSelf(); return START_NOT_STICKY; }
+            if (!goForeground("मित्र अस्त्र सुन रहा है… 'मित्र' बोलें")) { stopSelf(); return START_NOT_STICKY; }
         }
         if (!running) {
             if (!ModelManager.ready(this)) {
@@ -320,9 +320,9 @@ public class WakeService extends Service {
                     String why = pausedWhy();
                     if (why != null) {
                         if (!paused) { paused = true; if (rec != null) { rec.stop(); rec.release(); rec = null; } micOn = false; }
-                        state("call".equals(why) ? "मित्र रुका है — कॉल चल रही है"
-                                : "screen".equals(why) ? "मित्र रुका है — स्क्रीन बंद है (बैटरी बचत)"
-                                : "मित्र रुका है — ऐप में बात हो रही है");
+                        state("call".equals(why) ? "मित्र अस्त्र रुका है — कॉल चल रही है"
+                                : "screen".equals(why) ? "मित्र अस्त्र रुका है — स्क्रीन बंद है (बैटरी बचत)"
+                                : "मित्र अस्त्र रुका है — ऐप में बात हो रही है");
                         Thread.sleep("screen".equals(why) ? 1500 : 300);
                         continue;
                     }
@@ -339,7 +339,7 @@ public class WakeService extends Service {
                         seg.reset();
                         total = 0;
                         segStart = 0;
-                        state("मित्र सुन रहा है… 'मित्र' बोलें");
+                        state("मित्र अस्त्र सुन रहा है… 'मित्र' बोलें");
                     }
                 }
                 int n = rec.read(buf, 0, buf.length);
@@ -444,7 +444,7 @@ public class WakeService extends Service {
         int fl = Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT : PendingIntent.FLAG_UPDATE_CURRENT;
         PendingIntent pi = PendingIntent.getActivity(this, 3, i, fl);
         Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, CH_WAKE) : new Notification.Builder(this);
-        b.setSmallIcon(R.mipmap.ic_launcher).setContentTitle("जी, बोलिए…").setContentText("मित्र सुन रहा है")
+        b.setSmallIcon(R.mipmap.ic_launcher).setContentTitle("जी, बोलिए…").setContentText("मित्र अस्त्र सुन रहा है")
                 .setCategory(Notification.CATEGORY_CALL).setAutoCancel(true).setContentIntent(pi).setFullScreenIntent(pi, true);
         if (Build.VERSION.SDK_INT >= 26) b.setTimeoutAfter(30000);
         if (Build.VERSION.SDK_INT < 26) b.setPriority(Notification.PRIORITY_MAX);

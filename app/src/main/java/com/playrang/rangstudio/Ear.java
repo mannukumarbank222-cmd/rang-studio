@@ -72,7 +72,18 @@ final class Ear {
         this.prefs = c.getSharedPreferences("mitra", Context.MODE_PRIVATE);
         this.quiet = new SilentMic(c);
         probeOnDevice(c, "hi-IN");
+        // v6.0 speed: bind the recognizer service now (100-300 ms), not when the user taps 🎤
+        h.post(() -> {
+            if (sr != null || active) return;
+            try {
+                if (Build.VERSION.SDK_INT < 23 || ctx.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
+                    sr = create(wantOnDevice());
+            } catch (Throwable ignored) { sr = null; }
+        });
     }
+
+    /** v6.0: after the end of speech, wait less when we already have the live text (results normally follow in < 1 s). */
+    private long resultWait() { return EarPolicy.meaningful(partial) ? 1500 : RESULT_TIMEOUT_MS; }
 
     boolean listening() { return active; }
 
@@ -115,7 +126,7 @@ final class Ear {
         ending = true;
         try { if (sr != null) sr.stopListening(); } catch (Exception ignored) { }
         final int my = session;
-        h.postDelayed(() -> { if (my == session && active) timeoutResult(); }, RESULT_TIMEOUT_MS);
+        h.postDelayed(() -> { if (my == session && active) timeoutResult(); }, resultWait());
     }
 
     /** Cancels without a result or a message. */
@@ -257,7 +268,7 @@ final class Ear {
         public void onEndOfSpeech() {
             if (my != session) return;
             ending = true;
-            h.postDelayed(() -> { if (my == session && active) timeoutResult(); }, RESULT_TIMEOUT_MS);
+            h.postDelayed(() -> { if (my == session && active) timeoutResult(); }, resultWait());
         }
         public void onError(int error) { Ear.this.onError(my, error); }
         public void onResults(Bundle b) {

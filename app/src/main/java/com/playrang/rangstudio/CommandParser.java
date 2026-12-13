@@ -524,7 +524,7 @@ final class CommandParser {
         // Share
         if (has(t, SHARE) && has(t, "करो", "karo", "kar", "कर", "do", "दो")) {
             String txt = strip(t, SHARE, FILLER, new String[]{"यह", "ये", "ye", "yeh", "this", "text", "टेक्स्ट"});
-            return cmd("share", txt.isEmpty() ? "मैं मित्र ऐप इस्तेमाल कर रहा हूँ — आपका AI मित्र!" : restore(raw, txt), null);
+            return cmd("share", txt.isEmpty() ? "मैं मित्र अस्त्र ऐप इस्तेमाल कर रहा हूँ — आपका AI मित्र!" : restore(raw, txt), null);
         }
 
         // Open app / website

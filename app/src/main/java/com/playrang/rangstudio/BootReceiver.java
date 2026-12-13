@@ -28,7 +28,7 @@ public class BootReceiver extends BroadcastReceiver {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(MainActivity.EXTRA_START_WAKE, true), fl);
         Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(c, WakeService.CH_WAKE) : new Notification.Builder(c);
         b.setSmallIcon(R.mipmap.ic_launcher)
-                .setContentTitle("मित्र को फिर से चालू करें")
+                .setContentTitle("मित्र अस्त्र को फिर से चालू करें")
                 .setContentText("फ़ोन रीस्टार्ट हुआ है — 'हमेशा सुनें' चालू करने के लिए यहाँ टैप करें")
                 .setAutoCancel(true).setContentIntent(pi);
         try { ((NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE)).notify(NOTIF_BOOT, b.build()); } catch (Exception ignored) { }

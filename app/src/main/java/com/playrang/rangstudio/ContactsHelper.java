@@ -40,8 +40,27 @@ final class ContactsHelper {
         }
     }
 
-    /** All contacts that have a phone number; one entry per contact with its best number (primary, then mobile). */
+    // v6.0 speed: the contact list is read once and reused for 2 minutes (reading it takes 100-800 ms on big phone books)
+    private static volatile List<Contact> cache;
+    private static volatile long cacheAt;
+
+    /** Reads the contacts ahead of the first "X को कॉल करो" (off the main thread; only with the permission). */
+    static void prewarm(Context ctx) { load(ctx); }
+
+    /** All contacts that have a phone number (cached 2 min). Callers get fresh Contact objects, so they may change them. */
     static List<Contact> load(Context ctx) {
+        List<Contact> l = cache;
+        if (l == null || System.currentTimeMillis() - cacheAt > 120000L) {
+            l = loadNow(ctx);
+            if (!l.isEmpty()) { cache = l; cacheAt = System.currentTimeMillis(); }
+        }
+        List<Contact> out = new ArrayList<>(l.size());
+        for (Contact k : l) out.add(new Contact(k.id, k.name, k.number, k.rank, k.type));
+        return out;
+    }
+
+    /** One entry per contact with its best number (primary, then mobile). */
+    private static List<Contact> loadNow(Context ctx) {
         Map<Long, Contact> byId = new HashMap<>();
         ContentResolver cr = ctx.getContentResolver();
         String[] proj = {Phone.CONTACT_ID, Phone.DISPLAY_NAME, Phone.NUMBER, Phone.TYPE, Phone.IS_SUPER_PRIMARY, Phone.IS_PRIMARY};

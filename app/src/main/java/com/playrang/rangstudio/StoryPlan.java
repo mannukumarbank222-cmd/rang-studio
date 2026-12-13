@@ -579,8 +579,8 @@ final class StoryPlan {
             st.chars.add(new Character("meera", "मीरा", "Meera", "female", 26, "friendly smile, long black hair in a braid", "orange kurti and white dupatta"));
             String[] t = {"नमस्ते! आज हम बात करेंगे — " + topic + "।",
                     "इस विषय के बारे में जानना हम सबके लिए उपयोगी है।",
-                    "इंटरनेट मिलने पर मित्र इस पर और भी जानकारी वाला वीडियो बना देगा।",
-                    "देखने के लिए धन्यवाद! ऐसे और वीडियो के लिए मित्र से कहिए।"};
+                    "इंटरनेट मिलने पर मित्र अस्त्र इस पर और भी जानकारी वाला वीडियो बना देगा।",
+                    "देखने के लिए धन्यवाद! ऐसे और वीडियो के लिए मित्र अस्त्र से कहिए।"};
             for (String x : t) {
                 VideoPlan.Scene s = new VideoPlan.Scene();
                 s.setting = place; s.time = night ? "night" : "day"; s.action = "talk";

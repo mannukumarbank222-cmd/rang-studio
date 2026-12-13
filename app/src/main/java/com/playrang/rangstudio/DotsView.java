@@ -23,7 +23,7 @@ final class DotsView extends View {
 
     DotsView(Context c) {
         super(c);
-        setContentDescription("मित्र");
+        setContentDescription(UserName.APP_HI);
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
     }
 

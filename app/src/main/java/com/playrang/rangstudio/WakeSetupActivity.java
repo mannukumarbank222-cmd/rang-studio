@@ -79,7 +79,7 @@ public class WakeSetupActivity extends Activity {
 
         LinearLayout c0 = card();
         c0.addView(text("“मित्र” बोलकर जगाएँ", 17, Ui.TEXT, true));
-        c0.addView(text("चालू करने पर मित्र फ़ोन लॉक या स्क्रीन बंद होने पर भी ‘मित्र’ शब्द सुनता रहेगा। ‘मित्र’ बोलिए, फिर अपना सवाल या काम — "
+        c0.addView(text("चालू करने पर मित्र अस्त्र फ़ोन लॉक या स्क्रीन बंद होने पर भी ‘मित्र’ शब्द सुनता रहेगा। ‘मित्र’ बोलिए, फिर अपना सवाल या काम — "
                 + "जैसे “मित्र, सोनू को कॉल करो”। ‘मित्र’ शब्द फ़ोन पर ही पहचाना जाता है; आवाज़ रिकॉर्ड या अपलोड नहीं होती। "
                 + "इससे बैटरी थोड़ी ज़्यादा खर्च होगी और एक स्थायी नोटिफ़िकेशन दिखेगा।", 13.5f, Ui.MUTED, false));
         toggle = new Switch(this);
@@ -125,7 +125,7 @@ public class WakeSetupActivity extends Activity {
         overlayState = text("", 13.5f, Ui.MUTED, false);
         c4.addView(overlayState);
         c4.addView(button("🪟 दूसरे ऐप्स के ऊपर दिखाएँ", this::overlay));
-        TextView tip = text("💡 टिप: Recents (हाल के ऐप्स) में मित्र को नीचे खींचकर / देर तक दबाकर 🔒 लॉक करें, ताकि ‘सब साफ़ करें’ से बंद न हो।",
+        TextView tip = text("💡 टिप: Recents (हाल के ऐप्स) में मित्र अस्त्र को नीचे खींचकर / देर तक दबाकर 🔒 लॉक करें, ताकि ‘सब साफ़ करें’ से बंद न हो।",
                 13.5f, Ui.TEXT, false);
         tip.setPadding(0, dp(10), 0, 0);
         c4.addView(tip);
@@ -181,7 +181,7 @@ public class WakeSetupActivity extends Activity {
             PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
             bat = pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
         }
-        batState.setText(bat ? "✅ बैटरी रोक हटी हुई है" : "❌ अभी बैटरी बचत मित्र को रोक सकती है");
+        batState.setText(bat ? "✅ बैटरी रोक हटी हुई है" : "❌ अभी बैटरी बचत मित्र अस्त्र को रोक सकती है");
         boolean ov = Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this);
         overlayState.setText(ov ? "✅ दूसरे ऐप्स के ऊपर दिखाने की अनुमति है" : "❌ दूसरे ऐप्स के ऊपर दिखाने की अनुमति नहीं (लॉक स्क्रीन पर जवाब के लिए ज़रूरी)");
         if (!ModelManager.isDownloading()) {
@@ -232,7 +232,7 @@ public class WakeSetupActivity extends Activity {
             if (WakeService.hasMic(this)) enable();
             else {
                 toggle.setChecked(false);
-                Toast.makeText(this, "माइक की अनुमति के बिना मित्र सुन नहीं सकता। सेटिंग्स › ऐप्स › मित्र › अनुमतियाँ में चालू करें।", Toast.LENGTH_LONG).show();
+                Toast.makeText(this, "माइक की अनुमति के बिना मित्र अस्त्र सुन नहीं सकता। सेटिंग्स › ऐप्स › मित्र अस्त्र › अनुमतियाँ में चालू करें।", Toast.LENGTH_LONG).show();
             }
         }
     }
@@ -260,7 +260,7 @@ public class WakeSetupActivity extends Activity {
         if (Build.VERSION.SDK_INT < 23) return;
         // v4.0: no REQUEST_IGNORE_BATTERY_OPTIMIZATIONS permission (store policy) — open the system list instead
         if (tryStart(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))) {
-            Toast.makeText(this, "सूची में ‘सभी ऐप्स’ चुनकर ‘मित्र’ पर ‘Don't optimise / ऑप्टिमाइज़ न करें’ चुनें। Redmi में ऐप जानकारी › बैटरी सेवर › ‘No restrictions’।",
+            Toast.makeText(this, "सूची में ‘सभी ऐप्स’ चुनकर ‘मित्र अस्त्र’ पर ‘Don't optimise / ऑप्टिमाइज़ न करें’ चुनें। Redmi में ऐप जानकारी › बैटरी सेवर › ‘No restrictions’।",
                     Toast.LENGTH_LONG).show();
             return;
         }
@@ -269,7 +269,7 @@ public class WakeSetupActivity extends Activity {
 
     private void autostart() {
         Intent i = new Intent().setComponent(new ComponentName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity"));
-        if (tryStart(i)) { Toast.makeText(this, "सूची में ‘मित्र’ का Autostart चालू करें", Toast.LENGTH_LONG).show(); return; }
+        if (tryStart(i)) { Toast.makeText(this, "सूची में ‘मित्र अस्त्र’ का Autostart चालू करें", Toast.LENGTH_LONG).show(); return; }
         i = new Intent("miui.intent.action.OP_AUTO_START").addCategory(Intent.CATEGORY_DEFAULT);
         if (tryStart(i)) return;
         Toast.makeText(this, "ऐप जानकारी में ‘Autostart’ चालू करें", Toast.LENGTH_LONG).show();

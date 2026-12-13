@@ -7,8 +7,8 @@ android {
     minSdk 24
     targetSdk 34
     ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }
-    versionCode 10
-    versionName '5.1'
+    versionCode 11
+    versionName '6.0'
     // emulator smoke test only (.github/workflows/smoke.yml); not part of the release APK
     testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
   }
@@ -39,6 +39,8 @@ android {
 dependencies {
   implementation 'com.alphacephei:vosk-android:0.3.47@aar'
   implementation 'net.java.dev.jna:jna:5.13.0@aar'
+  // v6.0: Google (Gmail) sign-in — name + email so मित्र अस्त्र can greet the user by name
+  implementation 'com.google.android.gms:play-services-auth:21.2.0'
   testImplementation 'junit:junit:4.13.2'
   // real org.json for unit tests (android.jar only has stubs): agent / video plan parsing
   testImplementation 'org.json:json:20231013'

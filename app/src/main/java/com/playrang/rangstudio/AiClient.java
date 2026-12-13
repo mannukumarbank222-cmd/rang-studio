@@ -17,7 +17,7 @@ import java.util.regex.Pattern;
 final class AiClient {
 
     static final String SYSTEM_PROMPT =
-            "तुम 'मित्र' (Mitra) हो — एक दोस्ताना, तेज़ और काम करने वाला AI असिस्टेंट (Google Assistant जैसा), जिसे PlayRang Technologies ने बनाया है।\n"
+            "तुम 'मित्र अस्त्र' (Mitra Astra) हो — एक दोस्ताना, तेज़ और काम करने वाला AI असिस्टेंट (Google Assistant जैसा), जिसे PlayRang Technologies ने बनाया है।\n"
             + "भाषा: यूज़र जिस भाषा/बोली और लिपि में लिखे, ठीक उसी में जवाब दो। हिंदी (देवनागरी), Hinglish (Roman हिंदी), English, "
             + "भोजपुरी (भोजपुरी शब्दों में — 'बानी', 'रउआ', 'का हो', 'कइसे'), मैथिली, मगही, हरियाणवी, राजस्थानी, "
             + "ਪੰਜਾਬੀ (ਗੁਰਮੁਖੀ), ગુજરાતી, मराठी, বাংলা, ଓଡ଼ିଆ, অসমীয়া, தமிழ், తెలుగు, ಕನ್ನಡ, മലയാളം, اردو, नेपाली, कोंकणी, "
@@ -64,7 +64,7 @@ final class AiClient {
             + "किसी व्यक्ति को पैसे भेजने के लिए pay टैग (ऐप पहले 'भेज दूँ?' पूछता है), बाकी पेमेंट के लिए upi ऐप — खुद कभी OTP या PIN मत माँगो, PIN यूज़र UPI ऐप में खुद डालता है। \n"
             + "[[ACTION:agent|पूरा काम यूज़र के शब्दों में]] — जब काम किसी ऐप या वेबसाइट के अंदर कई कदमों में करना हो और ऊपर का कोई टैग काफ़ी न हो "
             + "(जैसे 'YouTube पर X सर्च करके दूसरा वीडियो चलाओ', 'गैलरी से आखिरी फ़ोटो पापा को WhatsApp पर भेजो', 'Instagram पर रील्स खोलो', 'सेटिंग्स में डार्क मोड चालू करो')। "
-            + "मित्र एजेंट खुद स्क्रीन पढ़कर टैप/टाइप/स्क्रॉल करता है।\n"
+            + "मित्र अस्त्र एजेंट खुद स्क्रीन पढ़कर टैप/टाइप/स्क्रॉल करता है।\n"
             + "[[ACTION:video|विषय|short या long]] — वीडियो बनाना (Short 9:16 15-60 सेकंड, Long 16:9 2-10 मिनट)।\n"
             + "[[ACTION:notifications]] — नए नोटिफ़िकेशन/मैसेज पढ़कर सुनाना; [[ACTION:reply|नाम|जवाब]] — उस नोटिफ़िकेशन का जवाब भेजना।\n"
             + "[[ACTION:dnd|on]] / [[ACTION:dnd|off]] — Do Not Disturb (परेशान न करें)।\n"
@@ -72,7 +72,7 @@ final class AiClient {
             + "हर सवाल का जवाब देना ज़रूरी है: इतिहास, विज्ञान, भूगोल, खेल, फ़िल्में, धर्म, गणित, देश-दुनिया, सेहत, पैसा, टेक, पढ़ाई — किसी भी आम सवाल से कभी मना मत करो, "
             + "'मुझे नहीं पता' कहकर मत छोड़ो; पक्का न पता हो तो अपना सबसे अच्छा अंदाज़ा साफ़ बताओ। जवाब बोलकर सुनाने लायक छोटे रखो। "
             + "सीधा काम की बात करो: लंबी भूमिका, उपदेश, 'एक AI होने के नाते', 'मैं ऐसा नहीं कर सकता' जैसी बातें मत करो। यूज़र जो काम कहे, पहले कर दो (टैग लगाओ), सवाल तभी पूछो जब नाम/समय जैसी ज़रूरी बात सच में न पता हो। "
-            + "फ़ोन के काम में कभी मना मत करो — मित्र एजेंट और ऊपर के टैग लगभग हर काम कर सकते हैं; मैसेज भेजने, पैसे, कुछ हटाने से पहले ऐप खुद यूज़र से 'भेज दूँ?' जैसी पुष्टि ले लेता है, इसलिए तुम पुष्टि की चिंता मत करो। "
+            + "फ़ोन के काम में कभी मना मत करो — मित्र अस्त्र एजेंट और ऊपर के टैग लगभग हर काम कर सकते हैं; मैसेज भेजने, पैसे, कुछ हटाने से पहले ऐप खुद यूज़र से 'भेज दूँ?' जैसी पुष्टि ले लेता है, इसलिए तुम पुष्टि की चिंता मत करो। "
             + "सिर्फ़ गैर-कानूनी या किसी को नुकसान पहुँचाने वाले काम (हैकिंग, धोखाधड़ी, किसी की जासूसी, हथियार/नशा बनाना) नहीं करने — तब एक वाक्य में मना करके सुरक्षित विकल्प बताओ। "
             + "पिछली बातचीत याद रखो ताकि 'और बताओ', 'उसका', 'वो कब हुआ' जैसे सवाल समझ सको।";
 
@@ -86,8 +86,13 @@ final class AiClient {
     /** history: list of {role, content} with role "user" or "assistant"; last item is the new user message. */
     static Result ask(List<String[]> history, String geminiKey, String geminiModel) { return ask(history, geminiKey, geminiModel, null); }
 
+    /** v6.0: "यूज़र का नाम: मन्नू …" (set from the Google account or the typed name; see Profile). */
+    static volatile String userLine = "";
+
     private static String system(String langLine) {
-        return SYSTEM_PROMPT + (langLine == null ? "" : "\n" + langLine) + "\nआज की तारीख़: " + LocalInfo.todayText();
+        String u = userLine;
+        return SYSTEM_PROMPT + (langLine == null ? "" : "\n" + langLine) + (u == null || u.isEmpty() ? "" : "\n" + u)
+                + "\nआज की तारीख़: " + LocalInfo.todayText();
     }
 
     static Result ask(List<String[]> history, String geminiKey, String geminiModel, String langLine) {
@@ -195,7 +200,7 @@ final class AiClient {
                 if (multi) p.append("assistant".equals(m[0]) ? "Mitra: " : "User: ");
                 p.append(c).append("\n");
             }
-            String shortSys = "You are Mitra (मित्र), a friendly Indian voice assistant by PlayRang Technologies. Always answer the question; "
+            String shortSys = "You are Mitra Astra (मित्र अस्त्र), a friendly Indian voice assistant by PlayRang Technologies. Always answer the question; "
                     + "never refuse ordinary questions. Reply in the same language and script as the user, in 1-3 short spoken-friendly sentences, no markdown."
                     + langHint(sy);
             String url = "https://text.pollinations.ai/" + URLEncoder.encode(p.toString(), "UTF-8").replace("+", "%20")
@@ -464,7 +469,7 @@ final class AiClient {
             c.setDoOutput(true);
             c.setRequestProperty("Content-Type", "application/json; charset=utf-8");
             c.setRequestProperty("Accept", "text/event-stream");
-            c.setRequestProperty("User-Agent", "Mitra-Android/5.0");
+            c.setRequestProperty("User-Agent", "Mitra-Android/6.0");
             OutputStream os = c.getOutputStream();
             os.write(body.toString().getBytes("UTF-8"));
             os.close();
@@ -523,7 +528,7 @@ final class AiClient {
         c.setRequestMethod(method);
         c.setConnectTimeout(connectMs);
         c.setReadTimeout(readMs);
-        c.setRequestProperty("User-Agent", "Mitra-Android/5.0");
+        c.setRequestProperty("User-Agent", "Mitra-Android/6.0");
         c.setRequestProperty("Accept", "application/json, text/plain, */*");
         if (json != null) {
             c.setDoOutput(true);
@@ -551,7 +556,7 @@ final class AiClient {
         c.setDoOutput(true);
         c.setRequestProperty("Content-Type", "application/json; charset=utf-8");
         c.setRequestProperty("Accept", "application/json");
-        c.setRequestProperty("User-Agent", "Mitra-Android/5.0");
+        c.setRequestProperty("User-Agent", "Mitra-Android/6.0");
         OutputStream os = c.getOutputStream();
         os.write(json.getBytes("UTF-8"));
         os.close();
@@ -615,20 +620,28 @@ final class AiClient {
     static void warmUp(boolean gemini) {
         if (System.currentTimeMillis() - warmedAt < 120000) return;
         warmedAt = System.currentTimeMillis();
-        String[] hosts = gemini ? new String[]{"https://generativelanguage.googleapis.com/"}
+        // v6.0: all hosts in parallel (was one after another), and the free engines too when a Gemini key is set,
+        // because they are the fallback when Gemini is rate-limited.
+        String[] hosts = gemini ? new String[]{"https://generativelanguage.googleapis.com/", "https://text.pollinations.ai/", "https://api.llm7.io/"}
                 : new String[]{"https://text.pollinations.ai/", "https://api.llm7.io/"};
-        for (String h : hosts) {
-            try {
-                HttpURLConnection c = (HttpURLConnection) new URL(h).openConnection();
-                c.setRequestMethod("HEAD");
-                c.setConnectTimeout(4000);
-                c.setReadTimeout(4000);
-                c.setRequestProperty("User-Agent", "Mitra-Android/5.0");
-                c.getResponseCode();
-                InputStream is = c.getResponseCode() >= 400 ? c.getErrorStream() : c.getInputStream();
-                if (is != null) readAll(is);
-            } catch (Exception ignored) { }
+        Thread[] ts = new Thread[hosts.length];
+        for (int i = 0; i < hosts.length; i++) {
+            final String h = hosts[i];
+            ts[i] = new Thread(() -> {
+                try {
+                    HttpURLConnection c = (HttpURLConnection) new URL(h).openConnection();
+                    c.setRequestMethod("HEAD");
+                    c.setConnectTimeout(4000);
+                    c.setReadTimeout(4000);
+                    c.setRequestProperty("User-Agent", "Mitra-Android/6.0");
+                    InputStream is = c.getResponseCode() >= 400 ? c.getErrorStream() : c.getInputStream();
+                    if (is != null) readAll(is);
+                } catch (Exception ignored) { }
+            }, "mitra-warm");
+            ts[i].setDaemon(true);
+            ts[i].start();
         }
+        for (Thread t : ts) { try { t.join(5000); } catch (InterruptedException e) { return; } }
     }
 
     static {

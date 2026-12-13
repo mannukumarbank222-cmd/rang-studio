@@ -127,7 +127,7 @@ public class LiveActivity extends Activity implements ActionHandler.Host, LiveSe
         col.setPadding(dp(20), dp(compact ? 12 : 24), dp(20), dp(compact ? 12 : 24));
 
         TextView title = new TextView(this);
-        title.setText("मित्र • Live");
+        title.setText(UserName.APP_HI + " • Live");
         title.setTextColor(Color.parseColor("#FFE4C2"));
         title.setTextSize(18);
         title.setTypeface(Typeface.DEFAULT_BOLD);
@@ -227,7 +227,7 @@ public class LiveActivity extends Activity implements ActionHandler.Host, LiveSe
     private void setStatus(int s) {
         switch (s) {
             case LiveSession.S_CONNECTING: status.setText("जुड़ रहा हूँ…"); orb.setMode(OrbView.CONNECT); break;
-            case LiveSession.S_SPEAKING: status.setText("मित्र बोल रहा है…"); orb.setMode(OrbView.SPEAK); break;
+            case LiveSession.S_SPEAKING: status.setText(UserName.APP_HI + " बोल रहा है…"); orb.setMode(OrbView.SPEAK); break;
             case LiveSession.S_MUTED: status.setText("माइक बंद है"); orb.setMode(OrbView.MUTED); break;
             default: status.setText("सुन रहा हूँ… बोलिए"); orb.setMode(OrbView.LISTEN); break;
         }
@@ -288,7 +288,8 @@ public class LiveActivity extends Activity implements ActionHandler.Host, LiveSe
 
     private String liveSystem() {
         StringBuilder s = new StringBuilder();
-        s.append("तुम 'मित्र' (Mitra) हो — PlayRang Technologies का बनाया एक गर्मजोशी भरा AI दोस्त, जो फ़ोन पर यूज़र से live आवाज़ में बात करता है, बिल्कुल एक समझदार भारतीय दोस्त की तरह।\n")
+        s.append("तुम 'मित्र अस्त्र' (Mitra Astra) हो — PlayRang Technologies का बनाया एक गर्मजोशी भरा AI दोस्त, जो फ़ोन पर यूज़र से live आवाज़ में बात करता है, बिल्कुल एक समझदार भारतीय दोस्त की तरह।\n")
+         .append(UserName.aiLine(Profile.callName(this)).isEmpty() ? "" : UserName.aiLine(Profile.callName(this)) + "\n")
          .append("भाषा: यूज़र जिस भाषा/बोली में बोले उसी में जवाब दो — हिंदी, Hinglish, English, भोजपुरी, मैथिली, पंजाबी, मराठी, बंगाली, तमिल, तेलुगु आदि। ")
          .append("शुरुआत में और शक हो तो आसान, बोलचाल वाली हिंदी (Hinglish भी ठीक) बोलो। भारी शुद्ध हिंदी नहीं, रोज़मर्रा की भाषा।\n")
          .append("बोलने का तरीका: जवाब छोटे और बोलने लायक रखो — आम तौर पर 1 से 3 वाक्य; यूज़र विस्तार माँगे तभी लंबा। ")
@@ -316,7 +317,7 @@ public class LiveActivity extends Activity implements ActionHandler.Host, LiveSe
                 String t = AiClient.lastUser(java.util.Collections.singletonList(h.get(i)));
                 if (!"user".equals(h.get(i)[0])) t = h.get(i)[1];
                 if (t.length() > 300) t = t.substring(0, 300);
-                s.append("user".equals(h.get(i)[0]) ? "यूज़र: " : "मित्र: ").append(t.replace('\n', ' ')).append("\n");
+                s.append("user".equals(h.get(i)[0]) ? "यूज़र: " : "मित्र अस्त्र: ").append(t.replace('\n', ' ')).append("\n");
             }
         }
         return s.toString();
@@ -486,7 +487,7 @@ public class LiveActivity extends Activity implements ActionHandler.Host, LiveSe
             int r = tts.setLanguage(Locale.forLanguageTag(lang().tts));
             if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) tts.setLanguage(new Locale("hi", "IN"));
             tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
-                @Override public void onStart(String id) { main.post(() -> { if (!live) { orb.setMode(OrbView.SPEAK); status.setText("मित्र बोल रहा है…"); } }); }
+                @Override public void onStart(String id) { main.post(() -> { if (!live) { orb.setMode(OrbView.SPEAK); status.setText(UserName.APP_HI + " बोल रहा है…"); } }); }
                 @Override public void onDone(String id) { main.post(() -> spoke(id)); }
                 @Override public void onError(String id) { main.post(() -> spoke(id)); }
             });
@@ -623,7 +624,7 @@ public class LiveActivity extends Activity implements ActionHandler.Host, LiveSe
             if (live || destroyed) return;
             backoff.reset();
             String w = WakeWord.split(t);
-            if (w != null && w.isEmpty()) { speakThenListen("जी, बोलिए"); return; }
+            if (w != null && w.isEmpty()) { speakThenListen(UserName.wakeReply(Profile.callName(LiveActivity.this))); return; }
             process(w != null ? w : t);
         }
         public void onFail(int reason, String msg) {

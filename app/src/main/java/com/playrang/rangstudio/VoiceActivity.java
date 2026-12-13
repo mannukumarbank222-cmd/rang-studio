@@ -102,7 +102,7 @@ public class VoiceActivity extends Activity implements ActionHandler.Host {
         else {
             // wake word: a short spoken acknowledgement (no beep), then listen
             hint.setText("जी, बोलिए…");
-            voice.speak("जी, बोलिए", true, () -> listen(false));
+            voice.speak(UserName.wakeReply(Profile.callName(this)), true, () -> listen(false));
         }
     }
 
@@ -135,7 +135,7 @@ public class VoiceActivity extends Activity implements ActionHandler.Host {
         top.setGravity(Gravity.CENTER_VERTICAL);
         ImageView av = new ImageView(this);
         av.setImageResource(R.mipmap.ic_launcher_round);
-        av.setContentDescription("मित्र");
+        av.setContentDescription(UserName.APP_HI);
         top.addView(av, new LinearLayout.LayoutParams(dp(28), dp(28)));
         hint = new TextView(this);
         hint.setTextSize(14);
@@ -334,7 +334,7 @@ public class VoiceActivity extends Activity implements ActionHandler.Host {
                     if (shown.isEmpty()) shown = "ठीक है! 👍";
                     Convo.add("assistant", shown);
                     answer.setText(shown);
-                    hint.setText("मित्र");
+                    hint.setText(UserName.APP_HI);
                     dots.setMode(DotsView.SPEAK);
                     if (spokeAny[0]) {
                         String rest = buf.flush();
@@ -358,7 +358,7 @@ public class VoiceActivity extends Activity implements ActionHandler.Host {
     private void listen(boolean followUp) {
         if (destroyed || leftForAction) return;
         if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            String m = "माइक की अनुमति चाहिए — मित्र ऐप खोलकर 🎤 दबाइए और अनुमति दीजिए।";
+            String m = "माइक की अनुमति चाहिए — मित्र अस्त्र ऐप खोलकर 🎤 दबाइए और अनुमति दीजिए।";
             answer.setText(m);
             voice.speak(m);
             return;
@@ -380,7 +380,7 @@ public class VoiceActivity extends Activity implements ActionHandler.Host {
         public void onFinal(String t) {
             dots.setMode(DotsView.THINK);
             String w = WakeWord.split(t); // "मित्र, ..." said again
-            if (w != null && w.isEmpty()) { voice.speak("जी, बोलिए", true, () -> listen(false)); return; }
+            if (w != null && w.isEmpty()) { voice.speak(UserName.wakeReply(Profile.callName(VoiceActivity.this)), true, () -> listen(false)); return; }
             process(w != null ? w : t);
         }
         public void onFail(int reason, String msg) {

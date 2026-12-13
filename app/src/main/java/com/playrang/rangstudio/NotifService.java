@@ -81,7 +81,7 @@ public class NotifService extends NotificationListenerService {
     }
 
     static String summary(List<Item> items) {
-        if (inst == null) return "नोटिफ़िकेशन सेवा अभी जुड़ी नहीं है — एक बार फ़ोन की सेटिंग में मित्र की ‘नोटिफ़िकेशन ऐक्सेस’ बंद करके फिर चालू कीजिए।";
+        if (inst == null) return "नोटिफ़िकेशन सेवा अभी जुड़ी नहीं है — एक बार फ़ोन की सेटिंग में मित्र अस्त्र की ‘नोटिफ़िकेशन ऐक्सेस’ बंद करके फिर चालू कीजिए।";
         if (items.isEmpty()) return "अभी कोई नया नोटिफ़िकेशन या मैसेज नहीं है। 👍";
         StringBuilder sb = new StringBuilder(items.size() == 1 ? "एक नया नोटिफ़िकेशन है: " : items.size() + " नए नोटिफ़िकेशन हैं। ");
         int i = 0;

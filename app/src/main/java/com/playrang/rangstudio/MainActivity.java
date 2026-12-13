@@ -50,17 +50,18 @@ import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity implements ActionHandler.Host {
 
-    static final String GREETING = "नमस्ते, मैं मित्र हूँ, आपका मित्र। आप मुझसे कोई भी सवाल पूछ सकते हैं और कुछ भी काम करा सकते हैं।";
+    static final String GREETING = "नमस्ते, मैं मित्र अस्त्र हूँ, आपका AI मित्र। आप मुझसे कोई भी सवाल पूछ सकते हैं और कुछ भी काम करा सकते हैं।";
     // v4.1: fewer, shorter suggestions so the home screen stays clean on small phones
     // v5.0: Google-Assistant-style suggestion chips, including the new powers
     static final String[] CHIPS = {"🎬 वीडियो बनाओ", "YouTube पर भजन चलाओ", "मेरे मैसेज पढ़ो", "टॉर्च जलाओ", "सुबह 6 बजे का अलार्म लगाओ", "मुझे एक चुटकुला सुनाओ"};
-    private static final int MENU_LIVE = 1, MENU_CONV = 2, MENU_MUTE = 3, MENU_WAKE = 4, MENU_SETTINGS = 5, MENU_VIDEO = 6, MENU_POWER = 7, MENU_SHEET = 8;
+    private static final int MENU_LIVE = 1, MENU_CONV = 2, MENU_MUTE = 3, MENU_WAKE = 4, MENU_SETTINGS = 5, MENU_VIDEO = 6, MENU_POWER = 7, MENU_SHEET = 8, MENU_ACCOUNT = 9;
     private static final String BUBBLE_TAG = "bubble";
     private static final int REQ_MIC = 7;
     static final String EXTRA_START_WAKE = "start_wake";
 
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final ExecutorService exec = Executors.newFixedThreadPool(2);
+    // v6.0 speed: 4 workers (was 2) so a warm-up or a slow lookup never makes the next question wait in the queue
+    private final ExecutorService exec = Executors.newFixedThreadPool(4);
 
     private LinearLayout chat;
     private ScrollView scroll;
@@ -94,13 +95,16 @@ public class MainActivity extends Activity implements ActionHandler.Host {
         buildUi();
         initTts();
         ear = new Ear(this, new EarCb());
-        addBot(lang().greeting);
-        speak(lang().greeting);
+        Profile.apply(this);
+        String hello = greeting();
+        addBot(hello);
+        speak(hello);
         // v4.0 speed: warm the AI connection and the recognizer while the greeting plays
         final boolean gem = geminiKey().trim().length() > 10;
         try { exec.execute(() -> AiClient.warmUp(gem)); } catch (Exception ignored) { }
-        if (getIntent() != null && getIntent().getBooleanExtra(EXTRA_START_WAKE, false)) WakeService.start(this);
-        else WakeService.startIfEnabled(this);
+        // v6.0 speed: the wake-word service starts after the first frame is drawn, not before it
+        final boolean startWake = getIntent() != null && getIntent().getBooleanExtra(EXTRA_START_WAKE, false);
+        main.post(() -> { if (startWake) WakeService.start(this); else WakeService.startIfEnabled(this); });
         main.postDelayed(this::offerWake, 2500);
         main.postDelayed(this::checkWakeModel, 3000);
     }
@@ -113,7 +117,7 @@ public class MainActivity extends Activity implements ActionHandler.Host {
         prefs.edit().putLong("model_dialog_at", System.currentTimeMillis()).apply();
         new android.app.AlertDialog.Builder(this)
                 .setTitle("‘मित्र’ सुनने के लिए मॉडल चाहिए")
-                .setMessage("‘हमेशा सुनें’ चालू है, पर ‘मित्र’ शब्द पहचानने वाला ऑफ़लाइन मॉडल (~44 MB) अभी डाउनलोड नहीं हुआ — इसलिए अभी मित्र ‘मित्र’ बोलने पर नहीं जागेगा। "
+                .setMessage("‘हमेशा सुनें’ चालू है, पर ‘मित्र’ शब्द पहचानने वाला ऑफ़लाइन मॉडल (~44 MB) अभी डाउनलोड नहीं हुआ — इसलिए अभी मित्र अस्त्र ‘मित्र’ बोलने पर नहीं जागेगा। "
                         + "एक बार डाउनलोड कर लीजिए (Wi-Fi बेहतर)।")
                 .setPositiveButton("अभी डाउनलोड करें", (d, w) -> startActivity(new Intent(this, WakeSetupActivity.class)))
                 .setNegativeButton("बाद में", null)
@@ -136,8 +140,33 @@ public class MainActivity extends Activity implements ActionHandler.Host {
         startActivity(new Intent(this, LiveActivity.class));
     }
 
+    /** v6.0: "नमस्ते मन्नू जी! …" — personal, and short after the first time (less to speak = mic ready sooner). */
+    private String greeting() {
+        Lang l = lang();
+        boolean hindiUi = "auto".equals(l.id) || "hi".equals(l.id);
+        boolean first = Profile.firstGreeting(this);
+        if (!hindiUi) return l.greeting;
+        return UserName.greeting(Profile.callName(this), first);
+    }
+
+    /** v6.0: once, offer Google sign-in so मित्र अस्त्र can call the user by name (typed name works too). */
+    private boolean offerSignIn() {
+        if (isFinishing() || prefs.getBoolean("signin_offered", false) || !Profile.callName(this).isEmpty()) return false;
+        prefs.edit().putBoolean("signin_offered", true).apply();
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("👤 आपको नाम से बुलाऊँ?")
+                .setMessage("अपने Google (Gmail) खाते से साइन इन कीजिए — फिर " + UserName.APP_HI + " आपको नाम से बुलाएगा, जैसे “नमस्ते मन्नू जी”। "
+                        + "नाम और ईमेल सिर्फ़ इसी फ़ोन में रहते हैं।\n\nसाइन-इन नहीं करना? अपना नाम खुद भी लिख सकते हैं।")
+                .setPositiveButton("Google से साइन इन", (d, w) -> startActivity(new Intent(this, AccountActivity.class).putExtra(AccountActivity.EXTRA_SIGN_IN, true)))
+                .setNeutralButton("नाम लिखें", (d, w) -> startActivity(new Intent(this, AccountActivity.class)))
+                .setNegativeButton("अभी नहीं", null)
+                .show();
+        return true;
+    }
+
     /** After first launch: offer to turn on "हमेशा सुनें" once. */
     private void offerWake() {
+        if (offerSignIn()) return; // one dialog per launch
         if (isFinishing() || prefs.getBoolean("wake_offered", false) || WakeService.enabled(this)) return;
         prefs.edit().putBoolean("wake_offered", true).apply();
         new android.app.AlertDialog.Builder(this)
@@ -169,7 +198,7 @@ public class MainActivity extends Activity implements ActionHandler.Host {
 
         ImageView avatar = new ImageView(this);
         avatar.setImageResource(R.mipmap.ic_launcher_round);
-        avatar.setContentDescription("मित्र");
+        avatar.setContentDescription(UserName.APP_HI);
         FrameLayout avWrap = new FrameLayout(this);
         avWrap.setBackground(Ui.round(Ui.SURFACE, dp(20)));
         avWrap.setPadding(dp(2), dp(2), dp(2), dp(2));
@@ -180,7 +209,7 @@ public class MainActivity extends Activity implements ActionHandler.Host {
         titles.setOrientation(LinearLayout.VERTICAL);
         titles.setPadding(dp(10), 0, dp(4), 0);
         TextView title = new TextView(this);
-        title.setText("मित्र");
+        title.setText(UserName.APP_HI);
         title.setTextColor(Ui.TEXT);
         title.setTextSize(19);
         title.setTypeface(Typeface.DEFAULT_BOLD);
@@ -327,7 +356,8 @@ public class MainActivity extends Activity implements ActionHandler.Host {
         m.add(0, MENU_CONV, 1, convMode ? "⏹️  बातचीत मोड बंद करें" : "📞  बातचीत मोड (लगातार बात)");
         m.add(0, MENU_MUTE, 2, isMuted() ? "🔊  जवाब बोलकर सुनाएँ" : "🔇  आवाज़ बंद करें");
         m.add(0, MENU_WAKE, 3, "👂  हमेशा सुनें (‘मित्र’ बोलकर जगाएँ)");
-        m.add(0, MENU_POWER, 4, "🤖  मित्र को और ताक़त दें (एजेंट, असिस्टेंट)");
+        m.add(0, MENU_POWER, 4, "🤖  मित्र अस्त्र को और ताक़त दें (एजेंट, असिस्टेंट)");
+        m.add(0, MENU_ACCOUNT, 5, Profile.callName(this).isEmpty() ? "👤  आपका खाता (Google से साइन इन)" : "👤  आपका खाता (" + Profile.callName(this) + ")");
         m.add(0, MENU_SETTINGS, 5, "⚙️  सेटिंग्स और जानकारी");
         pm.setOnMenuItemClickListener(item -> {
             switch (item.getItemId()) {
@@ -336,6 +366,7 @@ public class MainActivity extends Activity implements ActionHandler.Host {
                 case MENU_MUTE: toggleMute(); return true;
                 case MENU_WAKE: startActivity(new Intent(this, WakeSetupActivity.class)); return true;
                 case MENU_SETTINGS: startActivity(new Intent(this, SettingsActivity.class)); return true;
+                case MENU_ACCOUNT: startActivity(new Intent(this, AccountActivity.class)); return true;
                 case MENU_VIDEO: startActivity(new Intent(this, VideoMakerActivity.class)); return true;
                 case MENU_POWER: startActivity(new Intent(this, AgentSetupActivity.class)); return true;
                 case MENU_SHEET: if (listening) stopListening(); startActivity(new Intent(this, VoiceActivity.class).putExtra(VoiceActivity.EXTRA_ASSIST, true)); return true;
@@ -442,7 +473,7 @@ public class MainActivity extends Activity implements ActionHandler.Host {
 
         box.setOnLongClickListener(v -> {
             ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-            if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("Mitra", tv.getText()));
+            if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("Mitra Astra", tv.getText()));
             Toast.makeText(this, "कॉपी हो गया", Toast.LENGTH_SHORT).show();
             return true;
         });
@@ -759,8 +790,8 @@ public class MainActivity extends Activity implements ActionHandler.Host {
         if (prefs.getBoolean("mic_explained", false)) { requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_MIC); return; }
         new android.app.AlertDialog.Builder(this)
                 .setTitle("🎤 माइक की अनुमति")
-                .setMessage("बोलकर सवाल पूछने और काम कराने के लिए मित्र को माइक चाहिए। आपकी आवाज़ सिर्फ़ उसी समय टेक्स्ट में बदली जाती है जब आप 🎤 दबाते हैं — "
-                        + "मित्र आवाज़ रिकॉर्ड या सेव नहीं करता।")
+                .setMessage("बोलकर सवाल पूछने और काम कराने के लिए मित्र अस्त्र को माइक चाहिए। आपकी आवाज़ सिर्फ़ उसी समय टेक्स्ट में बदली जाती है जब आप 🎤 दबाते हैं — "
+                        + "मित्र अस्त्र आवाज़ रिकॉर्ड या सेव नहीं करता।")
                 .setPositiveButton("ठीक है", (d, w) -> {
                     prefs.edit().putBoolean("mic_explained", true).apply();
                     requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_MIC);
@@ -853,7 +884,7 @@ public class MainActivity extends Activity implements ActionHandler.Host {
             while (chat.getChildCount() > 1) chat.removeViewAt(1);
             chipsUsed = false;
             applyScreenSize();
-            addBot(lang().greeting);
+            addBot(greeting());
         }
     }
 

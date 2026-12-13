@@ -97,8 +97,8 @@ final class SilentMic {
         if (!offlineRefused) i.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true);
         // v4.0: end of speech tuned shorter (was 2.0 s / 1.5 s) so the answer starts sooner; Mitra also stops
         // early by itself when the live partial text is already a complete phone command (see EarlyStop).
-        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1300L);
-        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 900L);
+        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1100L); // v6.0: 1300 → 1100 ms
+        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 750L); // v6.0: 900 → 750 ms
         i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 600L);
         if (!"hi-IN".equals(lang)) i.putExtra("android.speech.extra.EXTRA_ADDITIONAL_LANGUAGES", new String[]{"hi-IN", "en-IN"});
         else i.putExtra("android.speech.extra.EXTRA_ADDITIONAL_LANGUAGES", new String[]{"en-IN"});
@@ -110,7 +110,7 @@ final class SilentMic {
      * for {@link #STABLE_MS}: "टॉर्च जलाओ" runs ~1 s sooner instead of waiting for the recognizer's silence timeout.
      */
     static final class EarlyStop {
-        static final long STABLE_MS = 650;
+        static final long STABLE_MS = 450; // v6.0: 650 → 450 ms
         private final Handler h = new Handler(Looper.getMainLooper());
         private String last = "";
         private Runnable pending;

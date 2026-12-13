@@ -47,7 +47,16 @@ public class VideoMakerActivity extends Activity {
     private final List<TextView> fmtChips = new ArrayList<>(), lenChips = new ArrayList<>(), imgChips = new ArrayList<>();
     private LinearLayout lenRow, progressBox, resultBox;
     private Switch music;
-    private TextView makeBtn, status, mic, credits, summary, srcToggle;
+    private TextView makeBtn, status, mic, credits, summary, srcToggle, elapsed;
+    private long startedAt;
+    // v6.0: a live "⏱️ 0:42" so the user always sees that work is going on
+    private final Runnable tick = new Runnable() {
+        @Override public void run() {
+            if (worker == null || elapsed == null) return;
+            elapsed.setText("⏱️ बीता समय " + VideoPlan.clock(System.currentTimeMillis() - startedAt));
+            main.postDelayed(this, 1000);
+        }
+    };
     private ProgressBar bar;
     private VideoView player;
     private TextToSpeech tts;
@@ -184,7 +193,7 @@ public class VideoMakerActivity extends Activity {
         ir.addView(ph, chipLp());
         c2.addView(wrap(ir));
         c2.addView(text("AI चित्र मुफ़्त सेवा से बनते हैं (हर ~45 सेकंड 1 चित्र), इसलिए कुछ दृश्य AI चित्र होंगे और बाकी फ़ोन पर बने कार्टून दृश्य — दोनों में किरदार दिखेंगे। "
-                + "‘तेज़’ में कहानी के सारे दृश्य कार्टून बनते हैं, जानकारी वाले वीडियो में असली फ़ोटो। तेज़ AI चित्र: सेटिंग्स › Pollinations key (वैकल्पिक)।", 12, Ui.MUTED, false));
+                + "‘तेज़’ में कहानी के सारे दृश्य कार्टून बनते हैं, जानकारी वाले वीडियो में असली फ़ोटो। तेज़ AI चित्र (एक साथ 3): सेटिंग्स › Pollinations key या चित्र बना सकने वाली Gemini key (वैकल्पिक)।", 12, Ui.MUTED, false));
         music = new Switch(this);
         music.setText("हल्का बैकग्राउंड संगीत");
         music.setTextColor(Ui.TEXT);
@@ -209,7 +218,9 @@ public class VideoMakerActivity extends Activity {
         progressBox.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(12)));
         status = text("", 14, Ui.TEXT, false);
         progressBox.addView(status);
-        progressBox.addView(text("बनते समय मित्र खुला रखें। बचा हुआ समय ऊपर दिखता है (इंटरनेट और फ़ोन पर निर्भर)।", 12, Ui.MUTED, false));
+        elapsed = text("", 12.5f, Ui.SAFFRON_DARK, true);
+        progressBox.addView(elapsed);
+        progressBox.addView(text("बनते समय मित्र अस्त्र खुला रखें। आवाज़ें और चित्र अब साथ-साथ बनते हैं; बचा हुआ समय ऊपर दिखता है (इंटरनेट और फ़ोन पर निर्भर)।", 12, Ui.MUTED, false));
         progressBox.setVisibility(View.GONE);
 
         resultBox = card(body);
@@ -323,6 +334,9 @@ public class VideoMakerActivity extends Activity {
             }
         }, "mitra-video");
         worker.start();
+        startedAt = System.currentTimeMillis();
+        main.removeCallbacks(tick);
+        main.post(tick);
     }
 
     private void cancel() {
@@ -332,6 +346,9 @@ public class VideoMakerActivity extends Activity {
 
     private void done(VideoEngine.Result r, String err) {
         worker = null;
+        main.removeCallbacks(tick);
+        if (elapsed != null) elapsed.setText(r != null && r.timing != null && !r.timing.isEmpty() ? r.timing
+                : "⏱️ " + VideoPlan.clock(System.currentTimeMillis() - startedAt));
         engine = null;
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         makeBtn.setText("🎬  एक और वीडियो बनाओ");

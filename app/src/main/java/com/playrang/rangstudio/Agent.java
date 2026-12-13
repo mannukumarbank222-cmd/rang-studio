@@ -116,7 +116,7 @@ final class Agent {
     // ------------------------------------------------------------------ loops
     private void loop() {
         AgentService s = AgentService.get();
-        if (s == null) { finish(false, "मित्र एजेंट बंद है।"); return; }
+        if (s == null) { finish(false, "मित्र अस्त्र एजेंट बंद है।"); return; }
         SharedPreferences p = app.getSharedPreferences("mitra", Context.MODE_PRIVATE);
         String key = p.getString("gemini_key", "");
         String model = p.getString("gemini_model", "gemini-flash-latest");
@@ -144,7 +144,7 @@ final class Agent {
             same = AgentPlan.sameScreen(screen, lastScreen) ? same + 1 : 0;
             lastScreen = screen;
             if (same >= 3) { finish(false, "स्क्रीन आगे नहीं बढ़ रही, इसलिए रुक गया। बाकी काम आप कर लीजिए या दूसरे शब्दों में बताइए।"); return; }
-            if (AgentPlan.isPinScreen(pkg, nodes)) { finish(false, "यहाँ PIN आपको खुद डालना है 🔒 — मित्र कभी PIN या पासवर्ड नहीं डालता।"); return; }
+            if (AgentPlan.isPinScreen(pkg, nodes)) { finish(false, "यहाँ PIN आपको खुद डालना है 🔒 — मित्र अस्त्र कभी PIN या पासवर्ड नहीं डालता।"); return; }
             String img = null;
             if (key.trim().length() > 10 && AgentPlan.wantScreenshot(pkg, nodes, same, lastFailed)) img = s.screenshotB64();
             s.showStep("कदम " + step + ": सोच रहा हूँ…");

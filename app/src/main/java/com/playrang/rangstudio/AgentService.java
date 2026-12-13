@@ -30,7 +30,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
 /**
- * v5.0 "मित्र एजेंट" — optional accessibility service (OFF by default; the user turns it on after the disclosure in
+ * v5.0 "मित्र अस्त्र एजेंट" — optional accessibility service (OFF by default; the user turns it on after the disclosure in
  * {@link AgentSetupActivity}). Only acts while the user asked Mitra to do something: reads the current screen's
  * elements, taps / types / scrolls / goes back for the {@link Agent} loop, and shows a small overlay with the current
  * step and a stop button. It does not log or upload screen content except the element list of the current step sent

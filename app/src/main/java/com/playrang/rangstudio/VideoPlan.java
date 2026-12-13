@@ -161,7 +161,7 @@ final class VideoPlan {
     static List<Scene> offlineScenes(String topic) {
         List<Scene> out = new ArrayList<>();
         out.add(new Scene(topic, topic));
-        out.add(new Scene("यह वीडियो मित्र ने आपके लिए बनाया है। इंटरनेट मिलने पर और भी जानकारी वाला वीडियो बनाइए।", topic));
+        out.add(new Scene("यह वीडियो मित्र अस्त्र ने आपके लिए बनाया है। इंटरनेट मिलने पर और भी जानकारी वाला वीडियो बनाइए।", topic));
         return out;
     }
 
@@ -270,5 +270,44 @@ final class VideoPlan {
     static String visualFor(Scene s, String topic) {
         String v = s.visual == null || s.visual.trim().isEmpty() ? topic : s.visual;
         return v.toLowerCase(Locale.ROOT).contains("no text") ? v : v + ", no text";
+    }
+    // ------------------------------------------------------------------ v6.0 speed helpers (pure, unit tested)
+    /** Planner batches {from, count}: the first batch fixes title + characters, the rest can be written in parallel. */
+    static List<int[]> batches(int scenes, int size) {
+        List<int[]> out = new ArrayList<>();
+        if (scenes <= 0 || size <= 0) return out;
+        for (int from = 0; from < scenes; from += size) out.add(new int[]{from, Math.min(size, scenes - from)});
+        return out;
+    }
+
+    /** 125000 ms → "2:05". */
+    static String clock(long ms) {
+        long s = Math.max(0, Math.round(ms / 1000.0));
+        return (s / 60) + ":" + (s % 60 < 10 ? "0" : "") + (s % 60);
+    }
+
+    /** "⏱️ कुल 2:31 — कहानी 0:12 • आवाज़ 0:25 • …" (stages with 0 ms are left out). */
+    static String timing(String[] names, long[] ms, long totalMs) {
+        StringBuilder sb = new StringBuilder("⏱️ कुल ").append(clock(totalMs));
+        boolean first = true;
+        for (int i = 0; i < names.length && i < ms.length; i++) {
+            if (ms[i] <= 0) continue;
+            sb.append(first ? " — " : " • ").append(names[i]).append(' ').append(clock(ms[i]));
+            first = false;
+        }
+        return sb.toString();
+    }
+
+    /** One progress value while voices and pictures are made at the same time (8 % … 58 %). */
+    static int combinedPct(int voiceDone, int voiceTotal, int picDone, int picTotal) {
+        double v = voiceTotal <= 0 ? 1 : Math.min(1, voiceDone / (double) voiceTotal);
+        double p = picTotal <= 0 ? 1 : Math.min(1, picDone / (double) picTotal);
+        return 8 + (int) Math.round(50 * (0.35 * v + 0.65 * p));
+    }
+
+    /** Silence used when the phone voice could not speak a line, so its subtitle still stays on screen long enough (s). */
+    static double silenceFor(String text) {
+        int n = text == null ? 0 : text.trim().length();
+        return Math.max(1.2, Math.min(12, n * 0.065));
     }
 }
