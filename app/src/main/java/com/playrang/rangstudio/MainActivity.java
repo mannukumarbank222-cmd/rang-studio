@@ -54,7 +54,7 @@ public class MainActivity extends Activity implements ActionHandler.Host {
     // v4.1: fewer, shorter suggestions so the home screen stays clean on small phones
     // v5.0: Google-Assistant-style suggestion chips, including the new powers
     static final String[] CHIPS = {"🎬 वीडियो बनाओ", "YouTube पर भजन चलाओ", "मेरे मैसेज पढ़ो", "टॉर्च जलाओ", "सुबह 6 बजे का अलार्म लगाओ", "मुझे एक चुटकुला सुनाओ"};
-    private static final int MENU_LIVE = 1, MENU_CONV = 2, MENU_MUTE = 3, MENU_WAKE = 4, MENU_SETTINGS = 5, MENU_VIDEO = 6, MENU_POWER = 7, MENU_SHEET = 8, MENU_ACCOUNT = 9;
+    private static final int MENU_LIVE = 1, MENU_CONV = 2, MENU_MUTE = 3, MENU_WAKE = 4, MENU_SETTINGS = 5, MENU_VIDEO = 6, MENU_POWER = 7, MENU_SHEET = 8, MENU_ACCOUNT = 9, MENU_CALL = 10;
     private static final String BUBBLE_TAG = "bubble";
     private static final int REQ_MIC = 7;
     static final String EXTRA_START_WAKE = "start_wake";
@@ -132,6 +132,13 @@ public class MainActivity extends Activity implements ActionHandler.Host {
     }
 
     private String autoSr() { return prefs.getString("auto_sr", "hi-IN"); }
+
+    /** v6.2: 📞 call mode (header button and ⋮ menu). */
+    void openCall() {
+        if (convMode) endConversation(true);
+        if (listening) stopListening();
+        startActivity(new Intent(this, CallActivity.class));
+    }
 
     private void openLive() {
         if (tts != null) tts.stop();
@@ -237,11 +244,7 @@ public class MainActivity extends Activity implements ActionHandler.Host {
         // v6.1: 📞 call mode — a full-screen hands-free call with मित्र अस्त्र (status answers, videos keep going)
         TextView callBtn = headerIcon("📞");
         callBtn.setContentDescription("कॉल मोड");
-        callBtn.setOnClickListener(v -> {
-            if (convMode) endConversation(true);
-            if (listening) stopListening();
-            startActivity(new Intent(this, CallActivity.class));
-        });
+        callBtn.setOnClickListener(v -> openCall());
         header.addView(callBtn, new LinearLayout.LayoutParams(dp(48), dp(48)));
         TextView more = headerIcon("⋮");
         more.setTextColor(Ui.TEXT);
@@ -361,9 +364,10 @@ public class MainActivity extends Activity implements ActionHandler.Host {
         PopupMenu pm = new PopupMenu(this, anchor);
         Menu m = pm.getMenu();
         m.add(0, MENU_SHEET, 0, "✨  असिस्टेंट (बोलकर पूछें)");
+        m.add(0, MENU_CALL, 0, "📞  कॉल मोड (हाथ-मुक्त बात, काम का हाल)"); // v6.2: same as the 📞 header button
         m.add(0, MENU_LIVE, 0, "🎙️  Live बात (आवाज़ में बात)");
         m.add(0, MENU_VIDEO, 1, "🎬  वीडियो बनाओ");
-        m.add(0, MENU_CONV, 1, convMode ? "⏹️  बातचीत मोड बंद करें" : "📞  बातचीत मोड (लगातार बात)");
+        m.add(0, MENU_CONV, 1, convMode ? "⏹️  बातचीत मोड बंद करें" : "💬  बातचीत मोड (चैट में लगातार बात)");
         m.add(0, MENU_MUTE, 2, isMuted() ? "🔊  जवाब बोलकर सुनाएँ" : "🔇  आवाज़ बंद करें");
         m.add(0, MENU_WAKE, 3, "👂  हमेशा सुनें (‘मित्र’ बोलकर जगाएँ)");
         m.add(0, MENU_POWER, 4, "🤖  मित्र अस्त्र को और ताक़त दें (एजेंट, असिस्टेंट)");
@@ -371,6 +375,7 @@ public class MainActivity extends Activity implements ActionHandler.Host {
         m.add(0, MENU_SETTINGS, 5, "⚙️  सेटिंग्स और जानकारी");
         pm.setOnMenuItemClickListener(item -> {
             switch (item.getItemId()) {
+                case MENU_CALL: openCall(); return true;
                 case MENU_LIVE: openLive(); return true;
                 case MENU_CONV: if (convMode) endConversation(true); else startConversation(); return true;
                 case MENU_MUTE: toggleMute(); return true;
@@ -760,7 +765,7 @@ public class MainActivity extends Activity implements ActionHandler.Host {
         WakeService.pause(this, "ui", 0);
         updateHeader();
         Toast.makeText(this, "बातचीत मोड चालू — बोलते रहिए। रोकने के लिए “बस” बोलें या ऊपर ⏹️ दबाएँ।", Toast.LENGTH_LONG).show();
-        addBot("📞 बातचीत मोड चालू — फ़ोन कॉल की तरह बात कीजिए। बंद करने के लिए “बस” या “बंद करो” बोलिए।");
+        addBot("💬 बातचीत मोड चालू — फ़ोन कॉल की तरह बात कीजिए। बंद करने के लिए “बस” या “बंद करो” बोलिए।");
         speakForce("बातचीत मोड चालू। बोलिए।");
     }
 
@@ -850,7 +855,7 @@ public class MainActivity extends Activity implements ActionHandler.Host {
                 long d = convBackoff.onEmpty();
                 if (d == ListenBackoff.STOP) {
                     endConversation(true);
-                    botSay("कोई आवाज़ नहीं आई, इसलिए बातचीत मोड बंद कर दिया। ⋮ मेनू › 📞 बातचीत मोड से फिर शुरू करें।");
+                    botSay("कोई आवाज़ नहीं आई, इसलिए बातचीत मोड बंद कर दिया। ⋮ मेनू › 💬 बातचीत मोड से फिर शुरू करें।");
                 } else main.postDelayed(MainActivity.this::convListen, d);
                 return;
             }

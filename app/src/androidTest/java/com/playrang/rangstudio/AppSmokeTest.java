@@ -102,7 +102,13 @@ public class AppSmokeTest {
         assertNotNull("hang-up button missing", hang[0]);
         ins().runOnMainSync(() -> hang[0].performClick());
         assertTrue("hang-up did not close the call", gone(c, 6000));
-        assertNotNull("did not return to the chat after the call", waitFor(MainActivity.class, 8000));
+        MainActivity m2 = waitFor(MainActivity.class, 8000);
+        assertNotNull("did not return to the chat after the call", m2);
+        ins().runOnMainSync(m2::openCall); // the ⋮ menu item "📞 कॉल मोड" calls the same method
+        CallActivity c2 = waitFor(CallActivity.class, 10000);
+        assertNotNull("⋮ › 📞 कॉल मोड did not open the call screen", c2);
+        ins().runOnMainSync(c2::onBackPressed); // back = hang up
+        assertTrue("back did not end the call", gone(c2, 6000));
     }
 
     private static String fakeTask() {
