@@ -410,6 +410,8 @@ public class VoiceActivity extends Activity implements ActionHandler.Host {
     // ------------------------------------------------------------------ starting other apps from the lock screen
     @Override
     public void startActivity(Intent intent, Bundle options) {
+        // v6.2: the sign-in gate opens before this screen is built (v6.1: ear was null here → the gate never opened)
+        if (actions == null) { super.startActivity(intent, options); return; }
         boolean internal = intent.getComponent() != null && getPackageName().equals(intent.getComponent().getPackageName());
         if (!internal) leftForAction = true;
         ear.cancel();

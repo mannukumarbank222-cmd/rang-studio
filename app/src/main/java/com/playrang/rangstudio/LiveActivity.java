@@ -641,6 +641,7 @@ public class LiveActivity extends Activity implements ActionHandler.Host, LiveSe
     // ------------------------------------------------------------------ starting other apps
     @Override
     public void startActivity(Intent intent, Bundle options) {
+        if (actions == null) { super.startActivity(intent, options); return; } // v6.2: sign-in gate before the screen is built
         if (capture != null && intent.resolveActivity(getPackageManager()) != null) {
             // Live: hold the app until Mitra has said its short confirmation
             capture.intent = intent;
