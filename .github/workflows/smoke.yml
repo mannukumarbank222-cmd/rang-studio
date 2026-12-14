@@ -35,4 +35,6 @@ jobs:
           script: bash .github/smoke.sh
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: smoke-out-api${{ matrix.api }}, path: smoke-out }
+        with:
+          name: smoke-out-api${{ matrix.api }}
+          path: smoke-out
