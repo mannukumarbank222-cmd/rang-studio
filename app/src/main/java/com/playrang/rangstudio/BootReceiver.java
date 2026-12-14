@@ -21,6 +21,7 @@ public class BootReceiver extends BroadcastReceiver {
         if (!Intent.ACTION_BOOT_COMPLETED.equals(a) && !"android.intent.action.QUICKBOOT_POWERON".equals(a)
                 && !Intent.ACTION_MY_PACKAGE_REPLACED.equals(a)) return;
         if (!WakeService.enabled(c) || !WakeService.hasMic(c)) return;
+        if (!Profile.signedIn(c)) return; // v6.2: nothing (not even a tap-to-start notice) before Google sign-in
         if (Build.VERSION.SDK_INT < 30) { WakeService.start(c); return; }
         WakeService.channels(c);
         int fl = Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT : PendingIntent.FLAG_UPDATE_CURRENT;

@@ -34,7 +34,8 @@ import java.util.concurrent.TimeUnit;
 public class VideoService extends Service {
     static final String ACT_START = "com.playrang.rangstudio.video.START", ACT_CANCEL = "com.playrang.rangstudio.video.CANCEL";
     static final String X_TOPIC = "topic", X_KIND = "kind", X_VERTICAL = "vertical", X_MINUTES = "minutes", X_MUSIC = "music", X_AI = "ai",
-            X_PHOTOS = "photos", X_TASK = "task";
+            X_PHOTOS = "photos", X_TASK = "task",
+            X_QUICK = "quick", X_OFFLINE = "offline"; // quick / offline: emulator smoke test only
     private static final String CH = "mitra_video", CH_DONE = "mitra_video_done";
     private static final int NOTE_ID = 4711, DONE_ID = 4712;
 
@@ -59,7 +60,8 @@ public class VideoService extends Service {
         String id = TaskProgress.start(kind, j.kind.topicFor(j.topic), System.currentTimeMillis(), queued);
         Intent i = new Intent(c, VideoService.class).setAction(ACT_START)
                 .putExtra(X_TOPIC, j.topic).putExtra(X_KIND, j.kind.id).putExtra(X_VERTICAL, j.vertical).putExtra(X_MINUTES, j.minutes)
-                .putExtra(X_MUSIC, j.music).putExtra(X_AI, j.ai).putStringArrayListExtra(X_PHOTOS, new ArrayList<>(j.photos)).putExtra(X_TASK, id);
+                .putExtra(X_MUSIC, j.music).putExtra(X_AI, j.ai).putStringArrayListExtra(X_PHOTOS, new ArrayList<>(j.photos)).putExtra(X_TASK, id)
+                .putExtra(X_QUICK, j.quick).putExtra(X_OFFLINE, j.offline);
         try {
             if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i); else c.startService(i);
         } catch (Exception e) {
@@ -113,6 +115,8 @@ public class VideoService extends Service {
         ArrayList<String> ph = i.getStringArrayListExtra(X_PHOTOS);
         if (ph != null) j.photos = ph;
         j.taskId = i.getStringExtra(X_TASK);
+        j.quick = i.getBooleanExtra(X_QUICK, false);
+        j.offline = i.getBooleanExtra(X_OFFLINE, false);
         pending++;
         one.execute(() -> run(j));
         return START_NOT_STICKY;

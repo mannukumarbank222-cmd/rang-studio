@@ -11,6 +11,7 @@ Hindi/Hinglish AI assistant app for Android by **PlayRang Technologies** (packag
 - Fully native Android UI (no WebView, no remote website), pure Java, no extra libraries for Live (own tiny WebSocket client). No AccessibilityService; Mitra only opens apps with standard intents. No API key is stored in the code or repo.
 
 ## Changelog
+- **v6.2 (14 Dec 2026, versionCode 13)** — store-readiness fixes: the sign-in gate no longer crashes the app on a fresh install (MainActivity.onDestroy NPE), every screen re-checks sign-in on resume / new intent, status questions ("मेरा काम कितना हुआ?") answered from TaskProgress in chat, sheet and Live too, no boot notification before sign-in; emulator smoke tests (API 30 + 34): gate, 📞 call, status answers, 10 video kinds × 9:16/16:9, VideoService, rotation/background.
 - **v6.1 (13 Dec 2026, versionCode 12)**
   - **📞 Call mode**: the 📞 button in the header opens a full-screen hands-free call with मित्र अस्त्र — big animated orb, call timer, mute and a red hang-up button; it listens turn by turn and speaks every reply. Status questions (“मेरा काम कितना हुआ?”, “वीडियो कहाँ तक पहुँचा?”) are answered instantly and offline from `TaskProgress`; “भजन वीडियो बनाओ” during the call starts a video that keeps being made in the background. On hang-up a one-line summary goes to the chat.
   - **🔒 Mandatory Google sign-in**: every screen calls `SignInGate.blocked` — without a signed-in Google account the app opens the sign-in gate and closes the screen; signing out locks the app again.

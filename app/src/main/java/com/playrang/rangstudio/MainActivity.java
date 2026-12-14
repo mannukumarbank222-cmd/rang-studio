@@ -568,7 +568,7 @@ public class MainActivity extends Activity implements ActionHandler.Host {
         if (imm != null) imm.hideSoftInputFromWindow(input.getWindowToken(), 0);
     }
 
-    private void submit(String text) {
+    void submit(String text) { // package-private: emulator smoke test types through it
         if (tts != null) tts.stop();
         SilentMic.unmuteAll(); // an instant local answer must not be swallowed by the mic's beep-mute
         addBubble(text, true);
@@ -879,6 +879,7 @@ public class MainActivity extends Activity implements ActionHandler.Host {
     @Override
     protected void onResume() {
         super.onResume();
+        if (actions == null || SignInGate.blocked(this)) return; // v6.2: signed out while in the background → locked
         resumed = true;
         if (convMode) WakeService.pause(this, "ui", 0);
         if (convMode && !busy && !listening && (tts == null || !tts.isSpeaking())) main.postDelayed(this::convListen, 600);
@@ -902,6 +903,7 @@ public class MainActivity extends Activity implements ActionHandler.Host {
     protected void onPause() {
         super.onPause();
         resumed = false;
+        if (actions == null) return;
         if (listening) { ear.cancel(); endListeningUi(); }
         SilentMic.unmuteAll();
         WakeService.resume(this, "ui");
@@ -910,6 +912,7 @@ public class MainActivity extends Activity implements ActionHandler.Host {
     @Override
     protected void onDestroy() {
         main.removeCallbacksAndMessages(null);
+        if (actions == null) { exec.shutdownNow(); super.onDestroy(); return; } // v6.2: closed by the sign-in gate before it was built (was a crash)
         actions.dispose();
         if (ear != null) ear.destroy();
         if (tts != null) tts.shutdown();

@@ -86,6 +86,7 @@ public class VideoMakerActivity extends Activity {
     @Override
     protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
+        if (SignInGate.blocked(this)) return; // v6.2: signed out meanwhile → locked
         setIntent(i);
         handle(i, true);
     }

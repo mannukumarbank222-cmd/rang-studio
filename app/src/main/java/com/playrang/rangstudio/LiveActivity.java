@@ -679,6 +679,7 @@ public class LiveActivity extends Activity implements ActionHandler.Host, LiveSe
     @Override
     protected void onResume() {
         super.onResume();
+        if (actions == null || SignInGate.blocked(this)) return; // v6.2: signed out meanwhile → locked
         actions.resumeQueue();
         if (started && !live && !liteListening && !liteBusy && tts != null && !tts.isSpeaking() && !leftForAction && !backoff.stopped()) main.postDelayed(this::listen, 500);
     }

@@ -96,7 +96,7 @@
     <!-- v6.1: 📞 call mode — full-screen hands-free call with मित्र अस्त्र -->
     <activity android:name=".CallActivity" android:exported="false" android:label="मित्र अस्त्र कॉल"
         android:launchMode="singleTask" android:excludeFromRecents="true"
-        android:configChanges="orientation|screenSize|keyboardHidden|screenLayout"/>
+        android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden|screenLayout"/>
     <activity android:name=".AgentSetupActivity" android:exported="false" android:label="मित्र अस्त्र को और ताक़त दें"/>
     <activity android:name=".VideoMakerActivity" android:exported="false" android:label="वीडियो बनाओ"
         android:windowSoftInputMode="adjustResize|stateHidden" android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden|screenLayout"/>

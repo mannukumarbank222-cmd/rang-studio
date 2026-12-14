@@ -88,6 +88,7 @@ public class VoiceActivity extends Activity implements ActionHandler.Host {
     @Override
     protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
+        if (actions == null || SignInGate.blocked(this)) return; // v6.2: signed out meanwhile → locked
         ear.cancel();
         handle(i);
     }
@@ -437,6 +438,7 @@ public class VoiceActivity extends Activity implements ActionHandler.Host {
     @Override
     protected void onResume() {
         super.onResume();
+        if (actions == null || SignInGate.blocked(this)) return; // v6.2
         actions.resumeQueue();
     }
 

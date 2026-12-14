@@ -8,7 +8,7 @@
 </head>
 <body>
 <h1>Mitra Astra (मित्र अस्त्र) – Privacy Policy / गोपनीयता नीति</h1>
-<p><b>Last updated: 13 December 2026</b> (app version 6.1). App: Mitra Astra (formerly “Mitra”) – AI assistant (package <code>com.playrang.rangstudio</code>).<br>
+<p><b>Last updated: 14 December 2026</b> (app version 6.2). App: Mitra Astra (formerly “Mitra”) – AI assistant (package <code>com.playrang.rangstudio</code>).<br>
 Developer: PlayRang Technologies, India. Contact: <a href="mailto:mannukumarbank22@gmail.com">mannukumarbank22@gmail.com</a></p>
 
 <h2>Summary / सारांश</h2>
@@ -63,6 +63,9 @@ Developer: PlayRang Technologies, India. Contact: <a href="mailto:mannukumarbank
 <li>Several tasks in one sentence (“X को कॉल करो और फिर YouTube खोलो”) are done one after another; the list is kept in memory only, for at most 15 minutes. / एक वाक्य के कई काम क्रम से होते हैं; सूची सिर्फ़ मेमोरी में, अधिकतम 15 मिनट।</li>
 </ul>
 
+<h2>📞 Call mode / कॉल मोड</h2>
+<p>The 📞 button (top right of the chat) opens a full-screen, hands-free conversation with Mitra Astra. It uses the microphone only while that call screen is open, exactly like the 🎤 button (your phone's speech recognition turns speech into text; nothing is recorded or saved), and the answers are spoken by your phone's text-to-speech. Questions about the app's own work (“मेरा काम कितना हुआ?”, “वीडियो कहाँ तक पहुँचा?”) are answered on the phone from the app's progress, without the internet; other questions go to the AI service as described above. Hanging up stops the microphone. / 📞 बटन (चैट में ऊपर दाएँ) से मित्र अस्त्र से हाथ-मुक्त कॉल जैसी बात होती है। माइक सिर्फ़ कॉल स्क्रीन खुली रहने तक चलता है, कुछ रिकॉर्ड या सेव नहीं होता। “मेरा काम कितना हुआ?” जैसे सवालों का जवाब फ़ोन पर ही, बिना इंटरनेट मिलता है; बाकी सवाल ऊपर बताई AI सेवा को जाते हैं। कॉल काटते ही माइक बंद।</p>
+
 <h2>Google sign-in (required, v6.1) / Google साइन-इन (ज़रूरी)</h2>
 <p>Since v6.1, signing in with your Google account (Google Sign-In by Google Play services) is <b>required to use the app</b>: without a signed-in Google account Mitra Astra shows the sign-in screen and no feature opens; signing out locks the app again. Mitra Astra receives your <b>name and email address</b> from Google and keeps them <b>only in the app's private storage on your phone</b>; it does not upload them to any server of ours (we have none) and never shares or sells them. The first name (for example “मन्नू”) is used to greet you and is added to the AI request as a short line so the AI can address you by name; your email is never sent to the AI. You can change the name it calls you by, or sign out at any time — signing out removes the stored Google name and email and locks the app until you sign in again. Google processes the sign-in under Google's privacy policy. / v6.1 से Google खाते से साइन इन <b>ऐप चलाने के लिए ज़रूरी</b> है: बिना साइन इन ऐप सिर्फ़ साइन-इन स्क्रीन दिखाता है और कोई सुविधा नहीं खुलती; साइन आउट करने पर ऐप फिर लॉक हो जाता है। मित्र अस्त्र को Google से आपका <b>नाम और ईमेल</b> मिलता है, जो <b>सिर्फ़ आपके फ़ोन में</b> रहता है। आपका पहला नाम (जैसे “मन्नू”) स्वागत में और AI से जवाब में नाम लेने के लिए भेजा जाता है; ईमेल कभी AI को नहीं जाता। नाम बदल सकते हैं या कभी भी साइन आउट कर सकते हैं — साइन आउट पर नाम और ईमेल हट जाते हैं और ऐप तब तक लॉक रहता है जब तक फिर साइन इन न करें।</p>
 
@@ -80,7 +83,7 @@ Developer: PlayRang Technologies, India. Contact: <a href="mailto:mannukumarbank
 <tr><td>CALL_PHONE</td><td>Place the call you asked for; if denied, the dialer opens instead. / आपकी कही कॉल लगाना; मना करने पर डायलर।</td></tr>
 <tr><td>SET_ALARM</td><td>Set the alarm / timer you asked for in your clock app. / अलार्म-टाइमर लगाना।</td></tr>
 <tr><td>FOREGROUND_SERVICE, FOREGROUND_SERVICE_MICROPHONE, FOREGROUND_SERVICE_DATA_SYNC, WAKE_LOCK</td><td>Microphone type: only for “Always listen” (listening for “मित्र” with a visible notification). Data-sync type: only while a video you asked for is being made, so it continues during a call, in another app or with the screen off (progress notification with “रोकें”). / माइक प्रकार: सिर्फ़ ‘हमेशा सुनें’ के लिए। डेटा-सिंक प्रकार: सिर्फ़ आपके कहे वीडियो बनने के दौरान, ताकि कॉल/दूसरे ऐप/स्क्रीन बंद में भी बनता रहे।</td></tr>
-<tr><td>POST_NOTIFICATIONS</td><td>The “Always listen” notification and the wake-up notification. / ‘हमेशा सुनें’ का नोटिफ़िकेशन।</td></tr>
+<tr><td>POST_NOTIFICATIONS</td><td>The “Always listen” notification, the wake-up notification and the progress notification while a video is being made. / ‘हमेशा सुनें’ और वीडियो बनने की प्रगति का नोटिफ़िकेशन।</td></tr>
 <tr><td>RECEIVE_BOOT_COMPLETED</td><td>Only if “Always listen” is on: after a restart, show a tap-to-start notification (Android 11+) or restart listening. / रीस्टार्ट के बाद ‘हमेशा सुनें’ फिर चालू करना।</td></tr>
 <tr><td>SYSTEM_ALERT_WINDOW (optional)</td><td>Only if you allow it in Settings › हमेशा सुनें › सेटअप: lets the voice screen open over other apps when you say “मित्र” (Android blocks this otherwise). Mitra never draws overlays on other apps. / ‘मित्र’ बोलने पर जवाब स्क्रीन दूसरे ऐप्स के ऊपर खुल सके।</td></tr>
 <tr><td>USE_FULL_SCREEN_INTENT</td><td>After the wake word, open the voice screen over the lock screen (like an incoming call). / लॉक स्क्रीन पर जवाब स्क्रीन खोलना।</td></tr>

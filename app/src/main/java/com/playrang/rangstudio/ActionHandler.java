@@ -121,6 +121,13 @@ final class ActionHandler {
             return true;
         }
         if (UserName.isAskOwnName(raw)) { host.botSay(UserName.ownNameReply(Profile.callName(act))); return true; }
+        // v6.2: "मेरा काम कितना हुआ?" / "वीडियो कहाँ तक पहुँचा?" — live numbers from TaskProgress, instantly, offline (chat, sheet, Live too)
+        // (in chat a general "काम" question goes to the AI unless a task exists or it is about a video)
+        if (TaskProgress.isStatusQuestion(raw) && (!TaskProgress.snapshot().isEmpty()
+                || has(norm(raw), "वीडियो", "विडियो", "video", "रील", "reel", "स्लाइडशो", "slideshow"))) {
+            host.botSay(TaskProgress.answer(raw, System.currentTimeMillis()));
+            return true;
+        }
         // v5.0: "बस" while the phone agent works stops it
         if (Agent.isRunning() && Convo.isStop(raw)) { Agent.stopAll("ठीक है, रोक दिया।"); return true; }
         // v5.1: "जारी रखो" continues an agent task that stopped at its step limit

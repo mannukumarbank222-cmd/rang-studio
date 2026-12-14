@@ -291,7 +291,7 @@ public class CallActivity extends Activity implements ActionHandler.Host {
         say(text, null);
     }
 
-    private void handle(String raw) {
+    void handle(String raw) { // package-private: emulator smoke test asks through it
         String text = raw == null ? "" : raw.trim();
         if (text.isEmpty()) { listenSoon(); return; }
         heard.setText("आप: " + text);
@@ -458,7 +458,7 @@ public class CallActivity extends Activity implements ActionHandler.Host {
     @Override
     protected void onResume() {
         super.onResume();
-        if (actions == null) return;
+        if (actions == null || SignInGate.blocked(this)) return; // v6.2: signed out meanwhile → locked
         visible = true;
         actions.resumeQueue();
         if (!ended && !speaking && !thinking && !listening && !muted && !backoff.stopped()) listenSoon();
