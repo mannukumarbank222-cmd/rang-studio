@@ -54,7 +54,7 @@ public class MainActivity extends Activity implements ActionHandler.Host {
     // v4.1: fewer, shorter suggestions so the home screen stays clean on small phones
     // v5.0: Google-Assistant-style suggestion chips, including the new powers
     static final String[] CHIPS = {"🎬 वीडियो बनाओ", "YouTube पर भजन चलाओ", "मेरे मैसेज पढ़ो", "टॉर्च जलाओ", "सुबह 6 बजे का अलार्म लगाओ", "मुझे एक चुटकुला सुनाओ"};
-    private static final int MENU_LIVE = 1, MENU_CONV = 2, MENU_MUTE = 3, MENU_WAKE = 4, MENU_SETTINGS = 5, MENU_VIDEO = 6, MENU_POWER = 7, MENU_SHEET = 8, MENU_ACCOUNT = 9, MENU_CALL = 10;
+    private static final int MENU_LIVE = 1, MENU_CONV = 2, MENU_MUTE = 3, MENU_WAKE = 4, MENU_SETTINGS = 5, MENU_VIDEO = 6, MENU_POWER = 7, MENU_SHEET = 8, MENU_ACCOUNT = 9, MENU_CALL = 10, MENU_SECURITY = 11;
     private static final String BUBBLE_TAG = "bubble";
     private static final int REQ_MIC = 7;
     static final String EXTRA_START_WAKE = "start_wake";
@@ -367,6 +367,7 @@ public class MainActivity extends Activity implements ActionHandler.Host {
         m.add(0, MENU_CALL, 0, "📞  कॉल मोड (हाथ-मुक्त बात, काम का हाल)"); // v6.2: same as the 📞 header button
         m.add(0, MENU_LIVE, 0, "🎙️  Live बात (आवाज़ में बात)");
         m.add(0, MENU_VIDEO, 1, "🎬  वीडियो बनाओ");
+        m.add(0, MENU_SECURITY, 1, "🛡️  फ़ोन सुरक्षा (ऐप स्कैन, फर्जी लिंक जांच)");
         m.add(0, MENU_CONV, 1, convMode ? "⏹️  बातचीत मोड बंद करें" : "💬  बातचीत मोड (चैट में लगातार बात)");
         m.add(0, MENU_MUTE, 2, isMuted() ? "🔊  जवाब बोलकर सुनाएँ" : "🔇  आवाज़ बंद करें");
         m.add(0, MENU_WAKE, 3, "👂  हमेशा सुनें (‘मित्र’ बोलकर जगाएँ)");
@@ -383,6 +384,7 @@ public class MainActivity extends Activity implements ActionHandler.Host {
                 case MENU_SETTINGS: startActivity(new Intent(this, SettingsActivity.class)); return true;
                 case MENU_ACCOUNT: startActivity(new Intent(this, AccountActivity.class)); return true;
                 case MENU_VIDEO: startActivity(new Intent(this, VideoMakerActivity.class)); return true;
+                case MENU_SECURITY: startActivity(new Intent(this, SecurityActivity.class)); return true;
                 case MENU_POWER: startActivity(new Intent(this, AgentSetupActivity.class)); return true;
                 case MENU_SHEET: if (listening) stopListening(); startActivity(new Intent(this, VoiceActivity.class).putExtra(VoiceActivity.EXTRA_ASSIST, true)); return true;
                 default: return false;

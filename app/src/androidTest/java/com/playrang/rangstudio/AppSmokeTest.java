@@ -48,7 +48,7 @@ public class AppSmokeTest {
         signOut();
         record();
         Class<?>[] screens = {MainActivity.class, CallActivity.class, VideoMakerActivity.class, SettingsActivity.class, VoiceActivity.class,
-                LiveActivity.class, AgentSetupActivity.class, WakeSetupActivity.class};
+                LiveActivity.class, AgentSetupActivity.class, WakeSetupActivity.class, SecurityActivity.class};
         for (Class<?> s : screens) {
             STARTED.clear();
             ctx().startActivity(launch(s));
@@ -67,6 +67,32 @@ public class AppSmokeTest {
             finishAll();
         }
         assertFalse("a greeting screen started while signed out", STARTED.contains("MainActivity"));
+    }
+
+    @Test
+    public void b4_securityScreen_healthLinkAppsWifi() throws Exception {
+        signIn();
+        java.util.List<SecurityScan.Check> h = SecurityScan.health(ctx());
+        Log.i(T, "security score " + SecurityScan.score(h) + " checks " + h.size());
+        assertTrue("health check returned too few checks", h.size() >= 6);
+        java.util.List<SecurityScan.AppRisk> apps = SecurityScan.scanApps(ctx(), true);
+        Log.i(T, "apps with sensitive permissions: " + apps.size());
+        assertTrue("app scan saw no apps (QUERY_ALL_PACKAGES / package visibility broken)", apps.size() > 0);
+        SecurityScan.wifi(ctx());
+        SecurityScan.backgroundData(ctx());
+        Log.i(T, "summary: " + SecurityScan.summary(ctx()));
+        ctx().startActivity(launch(MainActivity.class));
+        assertNotNull(waitFor(MainActivity.class, 15000));
+        Intent si = new Intent(ctx(), SecurityActivity.class).setAction(Intent.ACTION_SEND).setType("text/plain")
+                .putExtra(Intent.EXTRA_TEXT, "आपका SBI खाता बंद हो जाएगा, तुरंत KYC करें http://sbi-kyc-update.xyz/login")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        ctx().startActivity(si);
+        SecurityActivity s = waitFor(SecurityActivity.class, 10000);
+        assertNotNull("Share › Mitra Astra did not open the security screen", s);
+        assertNotNull("shared fraud link not flagged", waitText(s, "ख़तरा", 5000));
+        assertNotNull("health score missing", waitText(s, "/100", 8000));
+        shot("b4_security.png");
+        ins().runOnMainSync(() -> s.finish());
     }
 
     @Test

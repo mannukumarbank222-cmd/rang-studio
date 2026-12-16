@@ -178,7 +178,7 @@ final class ActionHandler {
     private static boolean leavesApp(String type) {
         switch (type) {
             case "calc": case "time": case "date": case "battery": case "torch": case "flashlight": case "volume": case "ringer":
-            case "copy": case "ask_name": case "contact_number": return false;
+            case "copy": case "ask_name": case "contact_number": case "link_check": return false;
             default: return true;
         }
     }
@@ -386,6 +386,8 @@ final class ActionHandler {
                 case "yt_search": ytSearch(Router.cleanQuery(a)); break;
                 case "agent": agent(a); break;
                 case "video": video(a, b); break;
+                case "link_check": host.botSay(LinkGuard.verdict(LinkGuard.checkText(a))); break;
+                case "security": security(a); break;
                 case "notifications": readNotifications(); break;
                 case "reply": replyNotification(a, b); break;
                 case "dnd": dnd(!"off".equals(a)); break;
@@ -1394,4 +1396,25 @@ final class ActionHandler {
             return false;
         }
     }
+    /** v6.3 🛡️ फ़ोन सुरक्षा: quick summary in chat, then the full screen (apps / link / wifi section). */
+    private void security(String what) {
+        if ("link".equals(what)) {
+            host.botSay("शक वाला लिंक या पूरा मैसेज भेजिए — मैं जांच दूँगा। या सुरक्षा स्क्रीन में पेस्ट करें।");
+            act.startActivity(new Intent(act, SecurityActivity.class));
+            return;
+        }
+        host.botSay("🛡️ फ़ोन की सुरक्षा जांच रहा हूँ…");
+        exec.execute(() -> {
+            String sum;
+            try { sum = SecurityScan.summary(act); } catch (Throwable e) { sum = "जांच पूरी नहीं हो पाई — सुरक्षा स्क्रीन खोल रहा हूँ।"; }
+            final String s = sum;
+            act.runOnUiThread(() -> {
+                host.botSay(s);
+                Intent i = new Intent(act, SecurityActivity.class);
+                if ("apps".equals(what)) i.putExtra(SecurityActivity.EXTRA_SECTION, "apps");
+                act.startActivity(i);
+            });
+        });
+    }
+
 }

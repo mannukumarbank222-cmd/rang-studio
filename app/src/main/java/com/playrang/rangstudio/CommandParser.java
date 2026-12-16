@@ -433,6 +433,10 @@ final class CommandParser {
         // "phone pe kholo" = PhonePe app, not a call
         if (has(t, OPEN) && has(t, "फोन पे", "फोनपे", "phone pe", "phonepe", "phone pay", "phonepay", "फोन पै")) return cmd("open_app", "phonepe", null);
 
+        // v6.3 🛡️ फ़ोन सुरक्षा: "यह लिंक असली है?" / "फोन की सुरक्षा जांचो" / "जासूसी ऐप चेक करो" / "wifi सुरक्षित है?"
+        Cmd sec = security(raw, t);
+        if (sec != null) return sec;
+
         // Volume / ringer ("आवाज़ बढ़ाओ", "volume kam karo", "phone silent karo")
         Cmd vol = volume(t, words, question);
         if (vol != null) return vol;
@@ -870,4 +874,25 @@ final class CommandParser {
             default: return null;
         }
     }
+    static final String[] SEC_W = {"सुरक्षा", "सुरक्षित", "suraksha", "surakshit", "security", "secure", "safe", "सेफ", "जासूस", "जासूसी", "jasoos",
+            "jasusi", "jasoosi", "spy", "spyware", "स्पाई", "वायरस", "virus", "malware", "मैलवेयर", "hack", "हैक", "hacker", "हैकर", "privacy", "प्राइवेसी"};
+    static final String[] SEC_ACT = {"जांच", "जाँच", "जांचो", "जाँचो", "jaanch", "janch", "jach", "check", "चेक", "scan", "स्कैन", "देखो", "dekho",
+            "करो", "karo", "कर", "kar", "बताओ", "batao", "ढूंढो", "dhundo", "ढूँढो", "हटाओ", "hatao", "खोलो", "kholo", "dikhao", "दिखाओ"};
+    static final String[] SEC_MINE = {"मेरा", "मेरे", "मेरी", "mera", "mere", "meri", "my", "इस", "is", "यह", "ye", "yah", "हमारा", "hamara", "अपना", "apna"};
+    static final String[] LINK_Q = {"असली", "asli", "नकली", "nakli", "फर्जी", "फ़र्ज़ी", "farji", "fake", "fraud", "फ्रॉड", "ठगी", "thagi", "सही", "sahi",
+            "सुरक्षित", "surakshit", "safe", "सेफ", "खतरा", "ख़तरा", "khatra", "danger", "scam", "स्कैम", "जांच", "जाँच", "jaanch", "check", "चेक", "phishing"};
+
+    static Cmd security(String raw, String t) {
+        if (!LinkGuard.extractUrls(raw).isEmpty() && has(t, LINK_Q)) return cmd("link_check", raw.trim(), null);
+        if (has(t, "मैसेज", "message", "sms", "एसएमएस", "लिंक", "link") && has(t, "फर्जी", "फ़र्ज़ी", "farji", "fake", "fraud", "फ्रॉड", "ठगी", "thagi", "scam", "स्कैम")
+                && (has(t, SEC_ACT) || has(t, SEC_MINE))) return cmd("security", "link", null);
+        if (!has(t, SEC_W) || !(has(t, SEC_ACT) || has(t, SEC_MINE))) return null;
+        if (has(t, "पासवर्ड", "password") && !has(t, "फोन", "फ़ोन", "phone", "mobile", "मोबाइल")) return null;
+        boolean apps = has(t, "ऐप", "ऐप्स", "app", "apps", "एप", "जासूस", "जासूसी", "jasoos", "jasusi", "jasoosi", "spy", "spyware", "वायरस", "virus", "malware", "मैलवेयर", "परमिशन", "permission");
+        boolean wifi = has(t, "wifi", "wi-fi", "वाईफाई", "वाई-फाई", "वाईफ़ाई", "नेटवर्क", "network");
+        boolean phone = has(t, "फोन", "फ़ोन", "phone", "mobile", "मोबाइल", "डिवाइस", "device", "privacy", "प्राइवेसी", "hack", "हैक");
+        if (!apps && !wifi && !phone) return null;
+        return cmd("security", apps ? "apps" : wifi ? "wifi" : "phone", null);
+    }
+
 }

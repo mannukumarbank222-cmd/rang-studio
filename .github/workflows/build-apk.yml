@@ -40,7 +40,7 @@ jobs:
         with: { name: Mitra-APK, path: Mitra.apk }
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: mitra-astra-v6.2-build-${{ github.run_number }}
-          name: Mitra Astra v6.2 (build ${{ github.run_number }})
-          body: "मित्र अस्त्र (Mitra Astra) v6.2 (versionCode 13) — स्टोर से पहले की जाँच और सुधार: 🔒 साइन-इन गेट अब क्रैश नहीं होता (v6.1 में बिना साइन-इन ऐप खोलते ही बंद हो जाता था) और साइन आउट/बैकग्राउंड से लौटने पर भी हर स्क्रीन लॉक रहती है; 📞 कॉल के अलावा चैट, असिस्टेंट और Live में भी “मेरा काम कितना हुआ?” / “वीडियो कहाँ तक पहुँचा?” का तुरंत जवाब; रीस्टार्ट के बाद बिना साइन-इन कोई नोटिफ़िकेशन नहीं; एमुलेटर टेस्ट: गेट, 📞 कॉल, स्टेटस जवाब, 10 वीडियो प्रकार × 9:16/16:9, VideoService, रोटेशन/बैकग्राउंड (Android 11 और 14)। Same signing key, installs as an update over v6.1."
+          tag_name: mitra-astra-v6.3-build-${{ github.run_number }}
+          name: Mitra Astra v6.3 (build ${{ github.run_number }})
+          body: "मित्र अस्त्र (Mitra Astra) v6.3 (versionCode 14) — 🛡️ फ़ोन सुरक्षा: वन-टैप सुरक्षा जांच (स्क्रीन लॉक, USB डीबगिंग, अनजान सोर्स, Accessibility/डिवाइस एडमिन, सिक्योरिटी पैच), फर्जी लिंक/SMS जांच (फ़ोन पर ही, Share या टेक्स्ट चुनकर भी), Wi-Fi सुरक्षा + खुले Wi-Fi पर अलर्ट, पीछे से डेटा भेजने वाले ऐप (Usage access देने पर), ऐप परमिशन और जासूसी ऐप स्कैन। बोलकर भी: \"फोन की सुरक्षा जांचो\", \"यह लिंक असली है?\". Read-only, no root, no paid API. Same signing key, installs as an update over v6.2."
           files: Mitra.apk

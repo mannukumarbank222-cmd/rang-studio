@@ -15,6 +15,7 @@ public class MitraApp extends Application {
     public void onCreate() {
         super.onCreate();
         Profile.apply(this);
+        try { if (WifiAlert.enabled(this)) WifiAlert.register(this); } catch (Throwable ignored) { } // v6.3 open Wi-Fi alert
         final boolean gem = getSharedPreferences("mitra", MODE_PRIVATE).getString("gemini_key", "").trim().length() > 10;
         Thread t = new Thread(() -> {
             try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND); } catch (Throwable ignored) { }
